@@ -239,7 +239,25 @@ export function Settings() {
  updated_at: now
  }, { onConflict: "setting_key" });
  if (error) throw error;
- triggerToast("Settings saved successfully.");
+
+ // Keep the pricing cap aligned with the global delivery eligibility radius.
+ const { data: deliveryRow, error: deliveryReadError } = await supabase
+   .from("platform_settings")
+   .select("setting_value")
+   .eq("setting_key", "delivery_config")
+   .maybeSingle();
+ if (deliveryReadError) throw deliveryReadError;
+ const existingDeliveryConfig = deliveryRow?.setting_value || {};
+ const { error: deliverySaveError } = await supabase
+   .from("platform_settings")
+   .upsert({
+     setting_key: "delivery_config",
+     setting_value: { ...existingDeliveryConfig, max_auto_distance: Number(platformSettings.maxDeliveryRadius) },
+     updated_at: now
+   }, { onConflict: "setting_key" });
+ if (deliverySaveError) throw deliverySaveError;
+
+ triggerToast("Settings saved successfully. Global delivery eligibility and pricing distance are now synchronized.");
  await loadSettings();
  } catch (err: any) {
  triggerToast(err.message || "Failed to save settings.", "error");
