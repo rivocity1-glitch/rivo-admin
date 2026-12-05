@@ -123,7 +123,7 @@ export function Vendors() {
   const [currentPage, setCurrentPage] = useState(1);
   const [vendorList, setVendorList] = useState<Vendor[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(true);\n  const [currentAdminRole, setCurrentAdminRole] = useState<string | null>(null);\n  const [formDeliveryRadius, setFormDeliveryRadius] = useState("3");
   
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
