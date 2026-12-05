@@ -53,6 +53,7 @@ interface Vendor {
   // Drug license profile mappings
   drug_license?: string | null;
   drug_license_expiry?: string | null;
+  delivery_radius_km?: number | null;
 }
 
 const statusBadgeMap: Record<VendorStatus, { variant: "success" | "warning" | "error"; label: string }> = {
@@ -123,7 +124,9 @@ export function Vendors() {
   const [currentPage, setCurrentPage] = useState(1);
   const [vendorList, setVendorList] = useState<Vendor[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [isLoading, setIsLoading] = useState(true);\n  const [currentAdminRole, setCurrentAdminRole] = useState<string | null>(null);\n  const [formDeliveryRadius, setFormDeliveryRadius] = useState("3");
+  const [isLoading, setIsLoading] = useState(true);
+  const [currentAdminRole, setCurrentAdminRole] = useState<string | null>(null);
+  const [formDeliveryRadius, setFormDeliveryRadius] = useState("3");
   
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
