@@ -202,7 +202,8 @@ export function Vendors() {
           vendor_profiles (
             store_status,
             drug_license,
-            drug_license_expiry
+            drug_license_expiry,
+            delivery_radius_km
           )
         `)
         .order("created_at", { ascending: false });
@@ -260,7 +261,8 @@ export function Vendors() {
           is_trial: sub ? !!sub.is_trial : false,
           
           drug_license: profileObj?.drug_license || null,
-          drug_license_expiry: profileObj?.drug_license_expiry || null
+          drug_license_expiry: profileObj?.drug_license_expiry || null,
+          delivery_radius_km: profileObj?.delivery_radius_km ?? null
         };
       });
 
@@ -280,6 +282,12 @@ export function Vendors() {
   useEffect(() => {
     fetchCategories();
     fetchVendors();
+    (async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data } = await supabase.from("admin_users").select("role").eq("auth_user_id", user.id).maybeSingle();
+      setCurrentAdminRole(data?.role || null);
+    })();
   }, []);
 
   function resetForm() {
@@ -309,6 +317,7 @@ export function Vendors() {
     setFormCategoryId(vendor.category_id);
     setFormDrugLicense(vendor.drug_license || "");
     setFormDrugLicenseExpiry(vendor.drug_license_expiry || "");
+    setFormDeliveryRadius(String(vendor.delivery_radius_km ?? 3));
     setEditOpen(true);
   }
 
@@ -469,10 +478,15 @@ export function Vendors() {
 
       if (vendorError) throw vendorError;
 
-      const profileUpdatePayload = {
+      const profileUpdatePayload: Record<string, any> = {
         drug_license: isDrugLicenseRequired ? (formDrugLicense || null) : null,
         drug_license_expiry: isDrugLicenseRequired ? (formDrugLicenseExpiry || null) : null
       };
+      if (currentAdminRole === "super_admin") {
+        const radius = Number(formDeliveryRadius);
+        if (!Number.isFinite(radius) || radius <= 0) throw new Error("Vendor delivery radius must be greater than zero.");
+        profileUpdatePayload.delivery_radius_km = radius;
+      }
 
       const { error: profileError } = await supabase
         .from("vendor_profiles")
@@ -978,6 +992,10 @@ export function Vendors() {
                 ]}
               />
             </div>
+
+            {currentAdminRole === "super_admin" && (
+              <Input label="Vendor Delivery Radius (KM)" type="number" value={formDeliveryRadius} onChange={(e) => setFormDeliveryRadius(e.target.value)} />
+            )}
 
             {isDrugLicenseRequired && (
               <div className="grid grid-cols-2 gap-4">
