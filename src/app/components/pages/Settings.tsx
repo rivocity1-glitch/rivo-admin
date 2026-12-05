@@ -275,15 +275,36 @@ export function Settings() {
  if (file.size > 5 * 1024 * 1024) { triggerToast("QR image must be 5 MB or smaller.", "error"); return; }
  try {
  setIsSaving(true);
- const ext = file.name.split(".").pop() || "png";
- const path = `payment/rivo-gpay-qr-${Date.now()}.${ext}`;
- const { error } = await supabase.storage.from("platform-assets").upload(path, file, { cacheControl: "3600", upsert: true });
- if (error) throw error;
- const { data } = supabase.storage.from("platform-assets").getPublicUrl(path);
- setPaymentDetails(p => ({ ...p, qrUrl: data.publicUrl }));
- triggerToast("Rivo payment QR uploaded. Save Settings to store the URL.");
- } catch (err: any) { triggerToast(err.message || "QR upload failed.", "error"); }
- finally { setIsSaving(false); e.target.value = ""; }
+ const extension = file.name.split(".").pop()?.toLowerCase() || "png";
+ const safeExtension = /^[a-z0-9]+$/.test(extension) ? extension : "png";
+ const objectPath = `payment/rivo-gpay-qr-${Date.now()}.${safeExtension}`;
+ const { data: uploadData, error: uploadError } = await supabase.storage
+   .from("platform-assets")
+   .upload(objectPath, file, {
+     cacheControl: "3600",
+     upsert: true,
+     contentType: file.type
+   });
+ if (uploadError) throw uploadError;
+ if (!uploadData?.path) throw new Error("Upload completed but Supabase did not return the stored file path.");
+
+ const { data: publicUrlData } = supabase.storage
+   .from("platform-assets")
+   .getPublicUrl(uploadData.path);
+ const publicUrl = publicUrlData.publicUrl;
+ if (!publicUrl || !publicUrl.includes("/storage/v1/object/public/platform-assets/")) {
+   throw new Error("Supabase did not return a valid public QR image URL.");
+ }
+
+ setPaymentDetails(p => ({ ...p, qrUrl: publicUrl }));
+ triggerToast("QR uploaded successfully. Select Save Settings to publish it to Vendor Portal.");
+ } catch (err: any) {
+ console.error("Rivo payment QR upload failed:", err);
+ triggerToast(err.message || "QR upload failed. Check platform-assets storage permissions.", "error");
+ } finally {
+ setIsSaving(false);
+ e.target.value = "";
+ }
  }
 
  async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -540,7 +561,7 @@ export function Settings() {
  <div><p className="text-sm font-medium text-[#0F172A]">Google Pay QR Code</p><p className="text-xs text-[#64748B] mt-0.5">Upload Rivo's official receiving QR (maximum 5 MB).</p></div>
  <div className="flex items-center gap-3">{paymentDetails.qrUrl && <img src={paymentDetails.qrUrl} alt="Rivo payment QR" className="w-20 h-20 object-contain border rounded-lg bg-white p-1" />}<label className="px-3 py-2 border border-dashed rounded-lg text-xs font-semibold cursor-pointer"><Upload className="inline w-3.5 h-3.5 mr-1" />Choose QR<input type="file" accept="image/*" onChange={handlePaymentQrUpload} className="hidden" /></label></div>
  </div>
- <p className="text-[11px] text-slate-500">These details are stored in the existing platform_settings record. The platform-assets bucket must allow authenticated admin uploads.</p>
+ <p className="text-[11px] text-slate-500">Save Settings after uploading. Only active Admin accounts can upload or replace files in the platform-assets bucket; the QR image is publicly readable so vendors can scan it.</p>
  </div>
 
  {/* 2. Service Area */}
