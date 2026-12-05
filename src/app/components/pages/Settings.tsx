@@ -132,7 +132,7 @@ export function Settings() {
  taluka: "Baramati",
  state: "Maharashtra",
  country: "India",
- maxDeliveryRadius: "",
+ maxDeliveryRadius: "3",
  deliveryAreas: [] as string[],
  maintenanceMode: false,
  allowVendorRegistration: false,
@@ -595,7 +595,7 @@ export function Settings() {
  <SettingRow label="Taluka Scope"><Select value={platformSettings.taluka} onChange={(v) => setPlatformSettings((p) => ({ ...p, taluka: v }))} options={PUNE_TALUKAS} className="w-64 text-xs" /></SettingRow>
  <SettingRow label="State"><Input value={platformSettings.state || "Maharashtra"} onChange={(e) => setPlatformSettings((p) => ({ ...p, state: e.target.value }))} className="w-64 text-xs" /></SettingRow>
  <SettingRow label="Country"><Input value={platformSettings.country || "India"} onChange={(e) => setPlatformSettings((p) => ({ ...p, country: e.target.value }))} className="w-64 text-xs" /></SettingRow>
- <SettingRow label="Maximum Delivery Radius (KM)"><Input type="number" value={platformSettings.maxDeliveryRadius} onChange={(e) => setPlatformSettings((p) => ({ ...p, maxDeliveryRadius: e.target.value }))} className="w-64 text-xs" /></SettingRow>
+ <SettingRow label="Maximum Delivery Radius (KM)" description="Global hard limit applied across all vendors. Only Super Admin can change this value."><Input type="number" min="0.1" step="0.1" disabled={currentAdminProfile?.role !== "super_admin"} value={platformSettings.maxDeliveryRadius || "3"} onChange={(e) => setPlatformSettings((p) => ({ ...p, maxDeliveryRadius: e.target.value }))} className="w-64 text-xs" /></SettingRow>
  
  <div className="py-4 border-b border-[#F1F5F9] last:border-0">
  <p className="text-sm font-medium text-[#0F172A] mb-2">Delivery Areas</p>
