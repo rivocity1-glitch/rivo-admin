@@ -117,17 +117,19 @@ export function Settings() {
  const [adminToDelete, setAdminToDelete] = useState<any>(null);
  const [currentAdminProfile, setCurrentAdminProfile] = useState<any>(null);
 
+ const [paymentDetails, setPaymentDetails] = useState({ accountHolderName: "", bankName: "", accountNumber: "", ifscCode: "", upiId: "", qrUrl: "" });
+
  const [platformSettings, setPlatformSettings] = useState({
- platformName: "",
- companyName: "",
- appName: "",
+ platformName: "Rivo",
+ companyName: "Rivo",
+ appName: "RivoCity",
  supportEmail: "",
  supportPhone: "",
  gstNumber: "",
  panNumber: "",
  address: "",
- district: "",
- taluka: "",
+ district: "Pune",
+ taluka: "Baramati",
  maxDeliveryRadius: "",
  deliveryAreas: [] as string[],
  maintenanceMode: false,
@@ -169,6 +171,7 @@ export function Settings() {
  const platformObj = configData.find(r => settingKey(r) === "platform_config");
  const platformValue = settingValue(platformObj);
  if (platformValue) {
+ setPaymentDetails({ ...(platformValue.paymentDetails || {}), upiId: platformObj?.subscription_upi_id || platformValue.paymentDetails?.upiId || "", qrUrl: platformObj?.subscription_qr_url || platformValue.paymentDetails?.qrUrl || "" });
  setPlatformSettings(prev => ({
  ...prev,
  ...platformValue,
@@ -228,7 +231,9 @@ export function Settings() {
  .from("platform_settings")
  .upsert({
  setting_key: "platform_config",
- setting_value: platformSettings,
+ setting_value: { ...platformSettings, paymentDetails },
+ subscription_upi_id: paymentDetails.upiId || null,
+ subscription_qr_url: paymentDetails.qrUrl || null,
  updated_at: now
  }, { onConflict: "setting_key" });
  if (error) throw error;
@@ -260,6 +265,24 @@ export function Settings() {
  deliveryAreas: prev.deliveryAreas.filter(area => area !== areaToRemove)
  }));
  };
+
+ async function handlePaymentQrUpload(e: React.ChangeEvent<HTMLInputElement>) {
+ const file = e.target.files?.[0];
+ if (!file) return;
+ if (!file.type.startsWith("image/")) { triggerToast("Choose an image file for the QR code.", "error"); return; }
+ if (file.size > 5 * 1024 * 1024) { triggerToast("QR image must be 5 MB or smaller.", "error"); return; }
+ try {
+ setIsSaving(true);
+ const ext = file.name.split(".").pop() || "png";
+ const path = `payment/rivo-gpay-qr-${Date.now()}.${ext}`;
+ const { error } = await supabase.storage.from("platform-assets").upload(path, file, { cacheControl: "3600", upsert: true });
+ if (error) throw error;
+ const { data } = supabase.storage.from("platform-assets").getPublicUrl(path);
+ setPaymentDetails(p => ({ ...p, qrUrl: data.publicUrl }));
+ triggerToast("Rivo payment QR uploaded. Save Settings to store the URL.");
+ } catch (err: any) { triggerToast(err.message || "QR upload failed.", "error"); }
+ finally { setIsSaving(false); e.target.value = ""; }
+ }
 
  async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
  const file = e.target.files?.[0];
@@ -503,6 +526,21 @@ export function Settings() {
  <SettingRow label="Registered Address"><Input value={platformSettings.address} onChange={(e) => setPlatformSettings((p) => ({ ...p, address: e.target.value }))} className="w-64 text-xs" /></SettingRow>
  </div>
 
+ {/* Rivo Payment & Bank Details */}
+ <div className="pt-4 space-y-4">
+ <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Rivo Payment & Bank Details</h3>
+ <SettingRow label="Account Holder Name"><Input value={paymentDetails.accountHolderName} onChange={e => setPaymentDetails(p => ({ ...p, accountHolderName: e.target.value }))} className="w-64 text-xs" /></SettingRow>
+ <SettingRow label="Bank Name"><Input value={paymentDetails.bankName} onChange={e => setPaymentDetails(p => ({ ...p, bankName: e.target.value }))} className="w-64 text-xs" /></SettingRow>
+ <SettingRow label="Account Number"><Input value={paymentDetails.accountNumber} onChange={e => setPaymentDetails(p => ({ ...p, accountNumber: e.target.value }))} className="w-64 text-xs" /></SettingRow>
+ <SettingRow label="IFSC Code"><Input value={paymentDetails.ifscCode} onChange={e => setPaymentDetails(p => ({ ...p, ifscCode: e.target.value.toUpperCase() }))} className="w-64 text-xs" /></SettingRow>
+ <SettingRow label="UPI ID"><Input value={paymentDetails.upiId} onChange={e => setPaymentDetails(p => ({ ...p, upiId: e.target.value }))} className="w-64 text-xs" /></SettingRow>
+ <div className="flex flex-col sm:flex-row sm:items-center justify-between py-4 gap-3">
+ <div><p className="text-sm font-medium text-[#0F172A]">Google Pay QR Code</p><p className="text-xs text-[#64748B] mt-0.5">Upload Rivo's official receiving QR (maximum 5 MB).</p></div>
+ <div className="flex items-center gap-3">{paymentDetails.qrUrl && <img src={paymentDetails.qrUrl} alt="Rivo payment QR" className="w-20 h-20 object-contain border rounded-lg bg-white p-1" />}<label className="px-3 py-2 border border-dashed rounded-lg text-xs font-semibold cursor-pointer"><Upload className="inline w-3.5 h-3.5 mr-1" />Choose QR<input type="file" accept="image/*" onChange={handlePaymentQrUpload} className="hidden" /></label></div>
+ </div>
+ <p className="text-[11px] text-slate-500">These details are stored in the existing platform_settings record. The platform-assets bucket must allow authenticated admin uploads.</p>
+ </div>
+
  {/* 2. Service Area */}
  <div className="pt-4 space-y-4">
  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Service Area</h3>
@@ -582,10 +620,8 @@ export function Settings() {
  <p className="text-slate-900 font-mono mt-1 truncate">{supabaseUrl}</p>
  </div>
  <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
- <p className="text-[#64748B] font-medium">Created Date</p>
- <p className="text-slate-900 font-mono mt-1">
- {systemMeta.created_at ? new Date(systemMeta.created_at).toLocaleString() : "N/A"}
- </p>
+ <p className="text-[#64748B] font-medium">Supabase Project Created</p>
+ <p className="text-slate-900 font-mono mt-1">22 June 2026</p>
  </div>
  <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl sm:col-span-2">
  <p className="text-[#64748B] font-medium">Last Updated</p>
@@ -691,6 +727,10 @@ export function Settings() {
 
  {activeTab === "security" && currentAdminProfile && (
  <div className="space-y-4">
+ <div className="border border-[#E2E8F0] rounded-xl overflow-hidden">
+ <div className="px-4 py-3 bg-slate-50 border-b"><h3 className="text-xs font-bold uppercase tracking-wide text-slate-700">Administrator Accounts</h3><p className="text-[11px] text-slate-500 mt-1">All registered Super Admin and Sub Admin accounts.</p></div>
+ <div className="overflow-x-auto"><table className="w-full text-xs min-w-[560px]"><thead><tr className="text-left bg-white text-slate-500 border-b"><th className="px-4 py-3">Name</th><th className="px-4 py-3">Email</th><th className="px-4 py-3">Role</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Created</th></tr></thead><tbody className="divide-y">{adminsList.map(admin => <tr key={admin.id}><td className="px-4 py-3 font-semibold">{admin.full_name}</td><td className="px-4 py-3">{admin.email}</td><td className="px-4 py-3">{admin.role === "super_admin" ? "Super Admin" : "Sub Admin"}</td><td className="px-4 py-3"><span className={admin.is_active === false ? "text-red-600" : "text-emerald-600"}>{admin.is_active === false ? "Inactive" : "Active"}</span></td><td className="px-4 py-3">{admin.created_at ? new Date(admin.created_at).toLocaleDateString() : "N/A"}</td></tr>)}</tbody></table></div>
+ </div>
  <div className="p-5 border border-[#E2E8F0] bg-slate-50/50 rounded-xl space-y-4 max-w-2xl">
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
  <div>
