@@ -275,6 +275,26 @@ export function Settings() {
  if (file.size > 5 * 1024 * 1024) { triggerToast("QR image must be 5 MB or smaller.", "error"); return; }
  try {
  setIsSaving(true);
+
+ // Preflight the exact browser session against the same database function
+ // used by Storage RLS. This distinguishes a stale/wrong Admin login from
+ // a Storage policy failure before attempting the upload.
+ const { data: authData, error: authError } = await supabase.auth.getUser();
+ if (authError) throw authError;
+ if (!authData.user) throw new Error("Your Admin session has expired. Sign out and sign in again.");
+
+ const { data: adminAllowed, error: adminCheckError } = await supabase.rpc("is_active_rivo_admin");
+ if (adminCheckError) throw new Error(`Could not verify Admin permissions: ${adminCheckError.message}`);
+ if (adminAllowed !== true) {
+   throw new Error(`This login is not recognized as an active Rivo Admin (${authData.user.email || authData.user.id}). Sign in with an active Admin account and retry.`);
+ }
+
+ console.info("[Rivo QR Upload] Admin preflight passed", {
+   userId: authData.user.id,
+   email: authData.user.email,
+   bucket: "platform-assets"
+ });
+
  const extension = file.name.split(".").pop()?.toLowerCase() || "png";
  const safeExtension = /^[a-z0-9]+$/.test(extension) ? extension : "png";
  const objectPath = `payment/rivo-gpay-qr-${Date.now()}.${safeExtension}`;
@@ -299,8 +319,12 @@ export function Settings() {
  setPaymentDetails(p => ({ ...p, qrUrl: publicUrl }));
  triggerToast("QR uploaded successfully. Select Save Settings to publish it to Vendor Portal.");
  } catch (err: any) {
- console.error("Rivo payment QR upload failed:", err);
- triggerToast(err.message || "QR upload failed. Check platform-assets storage permissions.", "error");
+ console.error("Rivo payment QR upload failed:", {
+   message: err?.message,
+   statusCode: err?.statusCode,
+   error: err
+ });
+ triggerToast(err.message || "QR upload failed. Check Admin login and platform-assets storage permissions.", "error");
  } finally {
  setIsSaving(false);
  e.target.value = "";
