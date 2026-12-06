@@ -40,7 +40,14 @@ export default function ProductCatalogue() {
       let request = supabase.from("universal_products")
         .select("id,name,brand,barcode,category_id,pack_size,product_variant,packaging_type,unit,weight,manufacturer,description,image_url,status",{count:"exact"})
         .order("name").range(page*pageSize,(page+1)*pageSize-1);
-      if(query.trim()) request = request.or(`name.ilike.%${query.trim()}%,brand.ilike.%${query.trim()}%,barcode.ilike.%${query.trim()}%`);
+      if(query.trim()) {
+        const tokens = query.trim().toLowerCase().split(/\\s+/).filter(Boolean);
+        for (const token of tokens) {
+          const safe = token.replace(/[,%()]/g, "");
+          if (!safe) continue;
+          request = request.or(`name.ilike.%${safe}%,brand.ilike.%${safe}%,barcode.ilike.%${safe}%,pack_size.ilike.%${safe}%,weight.ilike.%${safe}%,product_variant.ilike.%${safe}%,packaging_type.ilike.%${safe}%`);
+        }
+      }
       if(categoryFilter) request = request.eq("category_id",categoryFilter);
       const {data,error,count} = await request;
       if(error) throw error;
@@ -136,7 +143,14 @@ export default function ProductCatalogue() {
       const ids:string[]=[];let from=0;const batchSize=1000;
       while(true){
         let request=supabase.from("universal_products").select("id").order("name").range(from,from+batchSize-1);
-        if(query.trim())request=request.or(`name.ilike.%${query.trim()}%,brand.ilike.%${query.trim()}%,barcode.ilike.%${query.trim()}%`);
+        if(query.trim()) {
+          const tokens = query.trim().toLowerCase().split(/\\s+/).filter(Boolean);
+          for (const token of tokens) {
+            const safe = token.replace(/[,%()]/g, "");
+            if (!safe) continue;
+            request = request.or(`name.ilike.%${safe}%,brand.ilike.%${safe}%,barcode.ilike.%${safe}%,pack_size.ilike.%${safe}%,weight.ilike.%${safe}%,product_variant.ilike.%${safe}%,packaging_type.ilike.%${safe}%`);
+          }
+        }
         if(categoryFilter)request=request.eq("category_id",categoryFilter);
         const {data,error}=await request;if(error)throw error;
         ids.push(...(data||[]).map((item:any)=>item.id));
@@ -177,7 +191,7 @@ export default function ProductCatalogue() {
       <button onClick={startNew} className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white"><Plus size={16}/> Add product</button>
     </div>
     <div className="flex flex-wrap gap-2">
-      <div className="relative min-w-[220px] flex-1"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={query} onChange={e=>{setPage(0);setQuery(e.target.value);}} placeholder="Search product name, brand or barcode…" className={inputClass+" pl-9"}/></div>
+      <div className="relative min-w-[220px] flex-1"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={query} onChange={e=>{setPage(0);setQuery(e.target.value);}} placeholder="Try: coc 750, Maggi 70 g, brand or barcode…" className={inputClass+" pl-9"}/></div>
       <div className="relative min-w-[200px]"><Filter size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><select value={categoryFilter} onChange={e=>{setPage(0);setCategoryFilter(e.target.value);}} className={inputClass+" pl-9"}><option value="">All categories</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
       <button onClick={()=>void load()} className="rounded-lg border bg-white px-3 text-slate-600" title="Refresh"><RefreshCw size={16}/></button>
     </div>
