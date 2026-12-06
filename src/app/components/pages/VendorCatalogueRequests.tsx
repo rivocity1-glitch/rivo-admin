@@ -143,7 +143,12 @@ export default function VendorCatalogueRequests() {
        <div className="divide-y">{filtered.map(row=>{
          const auto = masters.filter(master=>exactCandidate(row,master)).slice(0,4);
          const term=(manual[row.request_id]||"").trim().toLowerCase();
-         const manualResults=term?masters.filter(master=>[master.name,master.brand,master.barcode,master.source_catalogue_id].some(value=>String(value||"").toLowerCase().includes(term))).slice(0,8):[];
+         const searchTokens=term.split(/\\s+/).filter(Boolean);
+         const manualResults=searchTokens.length?masters.filter(master=>{
+           const haystack=[master.name,master.brand,master.barcode,master.source_catalogue_id,master.pack_size,master.weight,master.unit,master.product_variant,master.packaging_type]
+             .map(value=>String(value||"").toLowerCase()).join(" ");
+           return searchTokens.every(token=>haystack.includes(token));
+         }).slice(0,12):[];
          const chosen=masters.find(master=>master.id===selected[row.request_id]);
          const p=row.imported_payload||{};
          return <article key={row.request_id} className="grid gap-4 p-4 xl:grid-cols-[minmax(220px,0.9fr)_minmax(320px,1.2fr)]">
@@ -166,7 +171,7 @@ export default function VendorCatalogueRequests() {
              </div>)}
              <div className="rounded-lg border border-dashed p-3">
                <p className="text-xs font-semibold text-slate-600">Search master catalogue</p>
-               <input value={manual[row.request_id]||""} onChange={e=>setManual(current=>({...current,[row.request_id]:e.target.value}))} placeholder="Canonical name, brand, barcode or RC code" className="mt-2 h-9 w-full rounded-md border px-3 text-xs"/>
+               <input value={manual[row.request_id]||""} onChange={e=>setManual(current=>({...current,[row.request_id]:e.target.value}))} placeholder="Try: coc 750, Coke 1.25 L, brand, pack or barcode" className="mt-2 h-9 w-full rounded-md border px-3 text-xs"/>
                {manualResults.map(master=><button key={master.id} onClick={()=>setSelected(current=>({...current,[row.request_id]:master.id}))} className={`mt-2 block w-full rounded-md border p-2 text-left text-xs ${selected[row.request_id]===master.id?"border-emerald-500 bg-emerald-50":"hover:bg-slate-50"}`}><span className="font-semibold">{master.name}</span><span className="ml-2 text-slate-500">{master.brand||"No brand"} · {master.pack_size||master.weight||"No pack"} · {master.packaging_type||"No packaging"}</span></button>)}
                {chosen&&<p className="mt-2 rounded-md bg-emerald-50 p-2 text-xs text-emerald-800">Selected: {chosen.name} · {chosen.source_catalogue_id||chosen.id}</p>}
              </div>
