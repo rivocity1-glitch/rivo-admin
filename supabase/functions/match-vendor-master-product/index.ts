@@ -17,16 +17,16 @@ function json(body: unknown, status = 200) {
 }
 function norm(value: unknown): string {
   return String(value ?? "").normalize("NFKD").toLowerCase()
-    .replace(/zero\\s*calorie|zero\\s*calories|no\\s*sugar/g, "zero sugar")
-    .replace(/\\bcoke\\b/g, "coca cola")
-    .replace(/(\\d+(?:\\.\\d+)?)\\s*(millilit(?:er|re)s?|ml)\\b/g, "$1ml")
-    .replace(/(\\d+(?:\\.\\d+)?)\\s*(lit(?:er|re)s?|ltr|l)\\b/g, (_, n) => `${Number(n) * 1000}ml`)
-    .replace(/(\\d+(?:\\.\\d+)?)\\s*(kilograms?|kgs?|kg)\\b/g, (_, n) => `${Number(n) * 1000}g`)
-    .replace(/(\\d+(?:\\.\\d+)?)\\s*(grams?|gms?|gm|g)\\b/g, "$1g")
-    .replace(/[^\\p{L}\\p{N}]+/gu, " ").trim().replace(/\\s+/g, " ");
+    .replace(/zero\s*calorie|zero\s*calories|no\s*sugar/g, "zero sugar")
+    .replace(/\bcoke\b/g, "coca cola")
+    .replace(/(\d+(?:\.\d+)?)\s*(millilit(?:er|re)s?|ml)\b/g, "$1ml")
+    .replace(/(\d+(?:\.\d+)?)\s*(lit(?:er|re)s?|ltr|l)\b/g, (_, n) => `${Number(n) * 1000}ml`)
+    .replace(/(\d+(?:\.\d+)?)\s*(kilograms?|kgs?|kg)\b/g, (_, n) => `${Number(n) * 1000}g`)
+    .replace(/(\d+(?:\.\d+)?)\s*(grams?|gms?|gm|g)\b/g, "$1g")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
 }
 function packNorm(value: unknown): string {
-  const match = norm(value).replace(/ /g, "").match(/^([0-9]+(?:\\.[0-9]+)?)(ml|l|ltr|g|gm|kg)$/);
+  const match = norm(value).replace(/ /g, "").match(/^([0-9]+(?:\.[0-9]+)?)(ml|l|ltr|g|gm|kg)$/);
   if (!match) return norm(value);
   let amount = Number(match[1]), unit = match[2];
   if (unit === "l" || unit === "ltr") { amount *= 1000; unit = "ml"; }
@@ -35,10 +35,10 @@ function packNorm(value: unknown): string {
   return `${amount}${unit}`;
 }
 function image(value: unknown): string | null {
-  return typeof value === "string" && /^https?:\\/\\//i.test(value.trim()) ? value.trim() : null;
+  return typeof value === "string" && /^https?:\/\//i.test(value.trim()) ? value.trim() : null;
 }
 function extractPack(value: string): string {
-  const m = value.match(/\\b(\\d+(?:\\.\\d+)?)\\s*(ml|millilit(?:er|re)s?|l|ltr|lit(?:er|re)s?|g|gm|grams?|kg)\\b/i);
+  const m = value.match(/\b(\d+(?:\.\d+)?)\s*(ml|millilit(?:er|re)s?|l|ltr|lit(?:er|re)s?|g|gm|grams?|kg)\b/i);
   return m ? `${m[1]} ${m[2]}` : "";
 }
 
@@ -46,7 +46,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   try {
-    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "").trim();
+    const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
     if (!token) return json({ error: "Authentication required" }, 401);
     const { data: auth, error: authError } = await authClient.auth.getUser(token);
     if (authError || !auth.user) return json({ error: "Invalid or expired session" }, 401);
@@ -57,7 +57,7 @@ Deno.serve(async (req: Request) => {
     const name = String(body?.name ?? "").trim();
     const brand = String(body?.brand ?? "").trim();
     const enteredPack = String(body?.pack_size ?? body?.weight ?? "").trim() || extractPack(name);
-    const barcode = String(body?.barcode ?? "").replace(/\\s+/g, "");
+    const barcode = String(body?.barcode ?? "").replace(/\s+/g, "");
     if (name.length < 3) return json({ status: "unmatched", candidates: [], reason: "Enter at least 3 characters." });
 
     // Pull legacy SKU records because the vendor-link RPC intentionally links
@@ -90,7 +90,7 @@ Deno.serve(async (req: Request) => {
       const variantText = norm([m.product_variant, m.packaging_type].filter(Boolean).join(" "));
       const queryHasVariant = /zero sugar|diet coke|original|zero calorie/.test(queryNorm);
       const variantMatch = !queryHasVariant || (variantText && queryNorm.includes(variantText.replace("zero calorie", "zero sugar")));
-      const barcodeMatch = !!barcode && !!m.barcode && barcode === String(m.barcode).replace(/\\s+/g, "");
+      const barcodeMatch = !!barcode && !!m.barcode && barcode === String(m.barcode).replace(/\s+/g, "");
       const score = hits + (nameMatch ? 3 : 0) + (brandMatch ? 2 : 0) + (packMatch && pack ? 2 : 0) + (variantMatch ? 2 : 0) + (barcodeMatch ? 10 : 0);
       const exact = (barcodeMatch || (packMatch && variantMatch && (exactAlias || (brandMatch && hits >= Math.min(2, queryTokens.length)))));
       return {
