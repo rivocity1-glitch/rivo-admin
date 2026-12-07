@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Search, RefreshCw, Package, AlertCircle } from "lucide-react";
+import { Search, RefreshCw, Package, AlertCircle, ChevronDown } from "lucide-react";
 import { supabase } from "../../../lib/supabase";
 
 type Family = {
@@ -25,6 +25,7 @@ type Variant = {
   status: string;
   source_universal_product_id: string | null;
   display_order: number | null;
+  image_url: string | null;
 };
 
 const PAGE_SIZE = 500;
@@ -36,6 +37,7 @@ export default function ProductFamilies() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [total, setTotal] = useState(0);
+  const [expandedFamilies, setExpandedFamilies] = useState<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -78,7 +80,7 @@ export default function ProductFamilies() {
         const page = await supabase
           .from("universal_product_variants")
           .select(
-            "id,universal_product_id,name,pack_size,unit,product_variant,packaging_type,barcode,mrp,status,source_universal_product_id,display_order"
+            "id,universal_product_id,name,pack_size,unit,product_variant,packaging_type,barcode,mrp,status,source_universal_product_id,display_order,image_url"
           )
           .in("universal_product_id", ids)
           .order("display_order", { ascending: true })
@@ -189,42 +191,60 @@ export default function ProductFamilies() {
                       {family.brand || "No brand"} · {family.manufacturer || "Manufacturer not set"}
                     </div>
                   </div>
-                  <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700">
-                    {children.length} variants
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setExpandedFamilies((current) => {
+                      const next = new Set(current);
+                      if (next.has(family.id)) next.delete(family.id);
+                      else next.add(family.id);
+                      return next;
+                    })}
+                    aria-expanded={expandedFamilies.has(family.id)}
+                    className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-white px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50"
+                  >
+                    {children.length} Variants
+                    <ChevronDown size={14} className={expandedFamilies.has(family.id) ? "rotate-180 transition-transform" : "transition-transform"} />
+                  </button>
                 </div>
 
-                {children.length === 0 ? (
-                  <div className="p-3 text-xs text-amber-700">
-                    No variants are linked to this family. Review its legacy catalogue mappings before adding anything.
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="text-slate-500">
-                        <tr>
-                          {["Pack", "Product variant", "Packaging", "Barcode", "MRP", "Status"].map((label) => (
-                            <th key={label} className="p-2">{label}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y">
-                        {children.map((variant) => (
-                          <tr key={variant.id}>
-                            <td className="p-2 font-medium">
-                              {variant.pack_size || variant.name || "—"}
-                              {variant.unit ? ` · ${variant.unit}` : ""}
-                            </td>
-                            <td className="p-2">{variant.product_variant || "—"}</td>
-                            <td className="p-2">{variant.packaging_type || "—"}</td>
-                            <td className="p-2">{variant.barcode || "—"}</td>
-                            <td className="p-2">{variant.mrp == null ? "—" : `₹${variant.mrp}`}</td>
-                            <td className="p-2">{variant.status}</td>
+                {expandedFamilies.has(family.id) && (
+                  children.length === 0 ? (
+                    <div className="p-3 text-xs text-amber-700">
+                      No variants are linked to this family. Review its legacy catalogue mappings before adding anything.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="text-slate-500">
+                          <tr>
+                            {["Product", "Pack", "Product variant", "Packaging", "Barcode", "MRP", "Status"].map((label) => (
+                              <th key={label} className="p-2">{label}</th>
+                            ))}
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody className="divide-y">
+                          {children.map((variant) => (
+                            <tr key={variant.id}>
+                              <td className="p-2">
+                                <div className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-md border bg-white">
+                                  {variant.image_url ? <img src={variant.image_url} alt="" className="h-full w-full object-contain" /> : <Package size={16} className="text-slate-300" />}
+                                </div>
+                              </td>
+                              <td className="p-2 font-medium">
+                                {variant.pack_size || variant.name || "—"}
+                                {variant.unit ? ` · ${variant.unit}` : ""}
+                              </td>
+                              <td className="p-2">{variant.product_variant || "—"}</td>
+                              <td className="p-2">{variant.packaging_type || "—"}</td>
+                              <td className="p-2">{variant.barcode || "—"}</td>
+                              <td className="p-2">{variant.mrp == null ? "—" : `₹${variant.mrp}`}</td>
+                              <td className="p-2">{variant.status}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )
                 )}
               </section>
             );
