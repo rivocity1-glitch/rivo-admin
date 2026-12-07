@@ -45,7 +45,7 @@ export default function ProductCatalogue() {
         for (const token of tokens) {
           const safe = token.replace(/[,%()]/g, "");
           if (!safe) continue;
-          request = request.or(`name.ilike.%${safe}%,brand.ilike.%${safe}%,barcode.ilike.%${safe}%,pack_size.ilike.%${safe}%,weight.ilike.%${safe}%,product_variant.ilike.%${safe}%,packaging_type.ilike.%${safe}%`);
+          request = request.or(`name.ilike.%${safe}%,brand.ilike.%${safe}%,manufacturer.ilike.%${safe}%,barcode.ilike.%${safe}%,pack_size.ilike.%${safe}%,weight.ilike.%${safe}%,product_variant.ilike.%${safe}%,packaging_type.ilike.%${safe}%`);
         }
       }
       if(categoryFilter) request = request.eq("category_id",categoryFilter);
@@ -148,7 +148,7 @@ export default function ProductCatalogue() {
           for (const token of tokens) {
             const safe = token.replace(/[,%()]/g, "");
             if (!safe) continue;
-            request = request.or(`name.ilike.%${safe}%,brand.ilike.%${safe}%,barcode.ilike.%${safe}%,pack_size.ilike.%${safe}%,weight.ilike.%${safe}%,product_variant.ilike.%${safe}%,packaging_type.ilike.%${safe}%`);
+            request = request.or(`name.ilike.%${safe}%,brand.ilike.%${safe}%,manufacturer.ilike.%${safe}%,barcode.ilike.%${safe}%,pack_size.ilike.%${safe}%,weight.ilike.%${safe}%,product_variant.ilike.%${safe}%,packaging_type.ilike.%${safe}%`);
           }
         }
         if(categoryFilter)request=request.eq("category_id",categoryFilter);
@@ -191,7 +191,7 @@ export default function ProductCatalogue() {
       <button onClick={startNew} className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white"><Plus size={16}/> Add product</button>
     </div>
     <div className="flex flex-wrap gap-2">
-      <div className="relative min-w-[220px] flex-1"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={query} onChange={e=>{setPage(0);setQuery(e.target.value);}} placeholder="Try: coc 750, Maggi 70 g, brand or barcode…" className={inputClass+" pl-9"}/></div>
+      <div className="relative min-w-[220px] flex-1"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={query} onChange={e=>{setPage(0);setQuery(e.target.value);}} placeholder="Search product, brand, manufacturer, barcode, pack size or variant…" className={inputClass+" pl-9"}/></div>
       <div className="relative min-w-[200px]"><Filter size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><select value={categoryFilter} onChange={e=>{setPage(0);setCategoryFilter(e.target.value);}} className={inputClass+" pl-9"}><option value="">All categories</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
       <button onClick={()=>void load()} className="rounded-lg border bg-white px-3 text-slate-600" title="Refresh"><RefreshCw size={16}/></button>
     </div>
