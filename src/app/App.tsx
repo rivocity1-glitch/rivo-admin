@@ -14,6 +14,7 @@ import {
   Search,
   Settings as SettingsIcon,
   ShoppingBag,
+  Package,
   Store,
   Users,
   UserPlus,
@@ -38,6 +39,7 @@ import { supabase } from "../lib/supabase";
 import { canViewAdminModule, getAdminAccess } from "../lib/adminAccess";
 import RequestsCenter from "./components/pages/RequestsCenter";
 import SmartCatalogueImport from "./components/pages/SmartCatalogueImport";
+import ProductFamilies from "./components/pages/ProductFamilies";
 // Product matching and vendor catalogue request workflows are routed inside SmartCatalogueImport.
 
 import { NotificationService } from "../services/notificationService";
@@ -303,7 +305,7 @@ export default function App() {
     const permittedModules = [
       "dashboard", "vendors", "riders", "pickers", "customers", "orders",
       "settlements", "refunds", "support", "feedback", "sos", "requests",
-      "subscriptions", "notifications", "analytics", "product-import",
+      "subscriptions", "notifications", "analytics", "product-import", "product-families",
     ];
     const firstPermittedModule = permittedModules.find((module) =>
       canViewAdminModule(session, module)
@@ -409,6 +411,11 @@ export default function App() {
       id: "product-import",
       label: "Master Product Import",
       icon: <ShoppingBag className="w-4 h-4" />,
+    },
+    {
+      id: "product-families",
+      label: "Product Families",
+      icon: <Package className="w-4 h-4" />,
     },
     {
       id: "settings",
@@ -686,6 +693,7 @@ export default function App() {
           )}
 
           {currentTab === "product-import" && <SmartCatalogueImport />}
+          {currentTab === "product-families" && canViewAdminModule(session, "product-families") && <ProductFamilies />}
 
 
 
@@ -707,6 +715,7 @@ export default function App() {
             currentTab !== "analytics" &&
             currentTab !== "settings" &&
             currentTab !== "product-import" &&
+            currentTab !== "product-families" &&
             (
               <div className="bg-white border border-[#E2E8F0] rounded-xl p-16 text-center text-xs font-medium text-[#94A3B8]">
                 The{" "}
