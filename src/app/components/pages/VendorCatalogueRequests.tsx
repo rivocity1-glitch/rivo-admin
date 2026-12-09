@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, Check, Loader2, RefreshCw, Search, X } from "lucide-react";
+import { AlertCircle, Check, Loader2, Plus, RefreshCw, Search, X } from "lucide-react";
 import { supabase } from "../../../lib/supabase";
 
 type RequestRow = {
@@ -122,17 +122,39 @@ export default function VendorCatalogueRequests() {
     } finally { setBusyId(null); }
   }
 
+  async function createNewProduct(row: RequestRow) {
+    const confirmed = window.confirm(
+      `Create "${row.vendor_product_name}" as a new shared catalogue product and link this vendor's listing? Use this only after confirming that no equivalent product already exists.`
+    );
+    if (!confirmed) return;
+
+    setBusyId(row.request_id); setNotice("");
+    try {
+      const { data, error } = await supabase.rpc("admin_create_vendor_catalogue_product_from_request", {
+        p_request_id: row.request_id,
+        p_review_note: "Admin confirmed no equivalent shared catalogue product exists."
+      });
+      if (error) throw error;
+      setRequests(current => current.filter(item => item.request_id !== row.request_id));
+      setNotice(
+        `Created shared catalogue product ${data?.universal_product_id || ""} and linked vendor listing ${data?.product_id || ""}.`
+      );
+    } catch (error: any) {
+      setNotice(error?.message || "Could not create the shared catalogue product.");
+    } finally { setBusyId(null); }
+  }
+
   return <section className="space-y-5">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div>
         <p className="text-xs font-bold uppercase tracking-widest text-emerald-700">RivoCity Admin</p>
         <h2 className="mt-1 text-2xl font-bold text-slate-900">Vendor Catalogue Requests</h2>
-        <p className="mt-1 max-w-3xl text-sm text-slate-500">New vendor-uploaded products stay outside the shared master catalogue until reviewed. Approving a request links the vendor's original listing name and creates its listing with the submitted price and stock.</p>
+        <p className="mt-1 max-w-3xl text-sm text-slate-500">This queue is for possible duplicates or incomplete product identities only. Products classified as genuinely new are added to the shared catalogue during vendor import; approving a request links the vendor listing to the selected existing master product.</p>
       </div>
       <button onClick={() => void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border bg-white px-3 py-2.5 text-sm font-semibold"><RefreshCw size={16} className={loading ? "animate-spin" : ""}/> Refresh</button>
     </header>
     {notice && <div className="rounded-xl border bg-white p-3 text-sm text-slate-700">{notice}</div>}
-    <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><AlertCircle size={18} className="shrink-0"/><p>Do not approve based on name similarity alone. Verify brand, barcode, pack size, unit, product variant and packaging. If the master product does not exist, create it in Master Products first, then return here.</p></div>
+    <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><AlertCircle size={18} className="shrink-0"/><p>Do not approve based on name similarity alone. Verify brand, barcode, pack size, unit, product variant and packaging. A request in this queue means the importer found a possible catalogue candidate or could not safely establish a new-product identity. If no equivalent exists after checking the catalogue, use Create new & link. It creates the shared master product and vendor listing in one database transaction.</p></div>
     <div className="rounded-xl border bg-white">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b p-3">
         <div className="text-sm font-semibold">{requests.length} pending request{requests.length===1?"":"s"}</div>
@@ -158,8 +180,8 @@ export default function VendorCatalogueRequests() {
              <p className="mt-2 text-[11px] text-slate-400">Submitted {new Date(row.created_at).toLocaleString()}</p>
            </div>
            <div className="space-y-3">
-             <div className="flex items-center justify-between"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Exact candidates</p><span className="text-xs text-slate-400">{auto.length} found</span></div>
-             {auto.length===0 && <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">No exact candidate. Create a master product or manually search the catalogue.</p>}
+             <div className="flex items-center justify-between"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Possible existing catalogue matches</p><span className="text-xs text-slate-400">{auto.length} found</span></div>
+             {auto.length===0 && <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">No exact candidate. Search manually; if no equivalent exists, use Create new & link.</p>}
              {auto.map(master=><div key={master.id} className="flex flex-wrap items-center gap-3 rounded-lg border p-3">
                <div className="min-w-0 flex-1"><p className="text-sm font-semibold">{master.name}</p><p className="text-xs text-slate-500">{master.source_catalogue_id||master.id} · {master.brand||"No brand"} · {master.pack_size||master.weight||"No pack size"} {master.unit||""} · {master.packaging_type||"No packaging"} · {master.product_variant||"No variant"}</p></div>
                <button onClick={()=>setSelected(current=>({...current,[row.request_id]:master.id}))} className="rounded-lg border px-3 py-2 text-xs font-semibold">Select</button>
@@ -173,6 +195,7 @@ export default function VendorCatalogueRequests() {
              <div className="flex flex-wrap justify-end gap-2">
                <button disabled={busyId===row.request_id} onClick={()=>void decide(row,"reject")} className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-semibold text-rose-700 disabled:opacity-50"><X size={14}/> Reject</button>
                <button disabled={busyId===row.request_id||!chosen} onClick={()=>void decide(row,"approve")} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"><Check size={14}/> Approve & link</button>
+               <button disabled={busyId===row.request_id||!!chosen} onClick={()=>void createNewProduct(row)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 disabled:opacity-50"><Plus size={14}/> Create new & link</button>
              </div>
            </div>
          </article>;
