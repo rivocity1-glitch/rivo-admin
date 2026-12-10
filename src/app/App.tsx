@@ -6,6 +6,7 @@ import {
   Bike,
   Crown,
   CreditCard,
+  FolderTree,
   HelpCircle,
   LayoutDashboard,
   LogOut,
@@ -38,6 +39,7 @@ import { supabase } from "../lib/supabase";
 import { canViewAdminModule, getAdminAccess } from "../lib/adminAccess";
 import RequestsCenter from "./components/pages/RequestsCenter";
 import SmartCatalogueImport from "./components/pages/SmartCatalogueImport";
+import ProductCategories from "./components/pages/ProductCategories";
 // Product matching and vendor catalogue request workflows are routed inside SmartCatalogueImport.
 
 import { NotificationService } from "../services/notificationService";
@@ -406,6 +408,11 @@ export default function App() {
       icon: <BarChart3 className="w-4 h-4" />,
     },
     {
+      id: "product-categories",
+      label: "Product Categories",
+      icon: <FolderTree className="w-4 h-4" />,
+    },
+    {
       id: "product-import",
       label: "Master Product Import",
       icon: <ShoppingBag className="w-4 h-4" />,
@@ -415,7 +422,7 @@ export default function App() {
       label: "Settings",
       icon: <SettingsIcon className="w-4 h-4" />,
     },
-  ].filter((item) => item.id === "settings" ? session.role === "super_admin" : canViewAdminModule(session, item.id));
+  ].filter((item) => (item.id === "settings" || item.id === "product-categories") ? session.role === "super_admin" : canViewAdminModule(session, item.id));
 
 
 
@@ -686,6 +693,7 @@ export default function App() {
           )}
 
           {currentTab === "product-import" && <SmartCatalogueImport />}
+          {currentTab === "product-categories" && session.role === "super_admin" && <ProductCategories />}
 
 
 
@@ -707,6 +715,7 @@ export default function App() {
             currentTab !== "analytics" &&
             currentTab !== "settings" &&
             currentTab !== "product-import" &&
+            currentTab !== "product-categories" &&
             (
               <div className="bg-white border border-[#E2E8F0] rounded-xl p-16 text-center text-xs font-medium text-[#94A3B8]">
                 The{" "}
