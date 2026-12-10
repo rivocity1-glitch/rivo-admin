@@ -55,6 +55,21 @@ function exactCandidate(row: RequestRow, master: Master): boolean {
     && same(row.packaging_type, master.packaging_type);
 }
 
+function reviewReason(row: RequestRow): string {
+  const payload = row.imported_payload || {};
+  const candidates = Array.isArray(payload.matchCandidates)
+    ? payload.matchCandidates
+    : Array.isArray(payload.match_candidates) ? payload.match_candidates : [];
+  const explicit = String(payload.catalogueReviewReason || payload.reviewReason || "").trim();
+  if (explicit) return explicit;
+  if (!row.brand) return "Brand is missing. Rivo cannot safely distinguish products from different manufacturers.";
+  if (!row.pack_size) return "Pack size is missing. Rivo cannot verify the exact sellable SKU.";
+  if (row.barcode) return "A barcode was supplied, but it did not produce one unique compatible master variant.";
+  if (candidates.length > 1) return `Rivo found ${candidates.length} similar master candidates. The exact variant is ambiguous, so it was not auto-linked.`;
+  if (candidates.length === 1) return "A similar master product was found, but the identity fields did not pass the strict auto-link checks.";
+  return `The catalogue contains similar entries for brand “${row.brand}” and pack “${row.pack_size}”. The supplier name did not resolve to one exact product variant. Add a barcode or explicit flavour/variant/packaging detail, or select the correct master product.`;
+}
+
 export default function VendorCatalogueRequests() {
   const [requests, setRequests] = useState<RequestRow[]>([]);
   const [masters, setMasters] = useState<Master[]>([]);
@@ -63,6 +78,7 @@ export default function VendorCatalogueRequests() {
   const [manual, setManual] = useState<Record<string,string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [autoLinking, setAutoLinking] = useState(false);
   const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
@@ -151,7 +167,23 @@ export default function VendorCatalogueRequests() {
         <h2 className="mt-1 text-2xl font-bold text-slate-900">Vendor Catalogue Requests</h2>
         <p className="mt-1 max-w-3xl text-sm text-slate-500">This queue is for possible duplicates or incomplete product identities only. Products classified as genuinely new are added to the shared catalogue during vendor import; approving a request links the vendor listing to the selected existing master product.</p>
       </div>
-      <button onClick={() => void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-xl border bg-white px-3 py-2.5 text-sm font-semibold"><RefreshCw size={16} className={loading ? "animate-spin" : ""}/> Refresh</button>
+      <div className="flex flex-wrap gap-2">
+        <button onClick={async () => {
+          setAutoLinking(true); setNotice("");
+          try {
+            const { data, error } = await supabase.rpc("admin_auto_link_family_variant_requests");
+            if (error) throw error;
+            const result = Array.isArray(data) ? data[0] : data;
+            setNotice(`Automatically linked ${Number(result?.auto_linked || 0)} safe family/variant matches. ${Number(result?.left_for_review || 0)} ambiguous or incomplete request(s) remain for review.`);
+            await load();
+          } catch (error: any) {
+            setNotice(error?.message || "Could not auto-link safe family/variant matches.");
+          } finally { setAutoLinking(false); }
+        }} disabled={loading || autoLinking || requests.length === 0} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50">
+          {autoLinking ? <Loader2 size={16} className="animate-spin"/> : <Check size={16}/>} Auto-link safe matches
+        </button>
+        <button onClick={() => void load()} disabled={loading || autoLinking} className="inline-flex items-center gap-2 rounded-xl border bg-white px-3 py-2.5 text-sm font-semibold"><RefreshCw size={16} className={loading ? "animate-spin" : ""}/> Refresh</button>
+      </div>
     </header>
     {notice && <div className="rounded-xl border bg-white p-3 text-sm text-slate-700">{notice}</div>}
     <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><AlertCircle size={18} className="shrink-0"/><p>Do not approve based on name similarity alone. Verify brand, barcode, pack size, unit, product variant and packaging. A request in this queue means the importer found a possible catalogue candidate or could not safely establish a new-product identity. If no equivalent exists after checking the catalogue, use Create new & link. It creates the shared master product and vendor listing in one database transaction.</p></div>
@@ -173,6 +205,10 @@ export default function VendorCatalogueRequests() {
              <h3 className="font-semibold text-slate-900">{row.vendor_product_name}</h3>
              <p className="mt-1 text-xs text-slate-500">{row.brand||"Brand not supplied"} · {row.pack_size||"Pack not supplied"} {row.unit||""} · {row.packaging_type||"Packaging not supplied"} · {row.product_variant||"Variant not supplied"}</p>
              <p className="mt-1 text-[11px] text-slate-400">Barcode: {row.barcode||"—"} · SKU: {row.sku||"—"} · Vendor: {row.vendor_id}</p>
+             <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+               <p className="text-[11px] font-bold uppercase tracking-wide text-amber-900">Why this is in review</p>
+               <p className="mt-1 text-xs leading-relaxed text-amber-900">{reviewReason(row)}</p>
+             </div>
              <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 text-xs">
                <span>Cost: ₹{p.costPrice??"—"}</span><span>MRP: ₹{p.mrp??"—"}</span>
                <span>Selling: ₹{p.sellingPrice??"—"}</span><span>Stock: {p.stock??0}</span>
