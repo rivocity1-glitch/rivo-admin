@@ -174,8 +174,9 @@ export default function VendorCatalogueRequests() {
             const { data, error } = await supabase.rpc("admin_auto_link_family_variant_requests");
             if (error) throw error;
             const result = Array.isArray(data) ? data[0] : data;
-            setNotice(`Automatically linked ${Number(result?.auto_linked || 0)} safe family/variant matches. ${Number(result?.left_for_review || 0)} ambiguous or incomplete request(s) remain for review.`);
+            const summary = `Automatically linked ${Number(result?.auto_linked || 0)} safe family/variant matches. ${Number(result?.left_for_review || 0)} ambiguous or incomplete request(s) remain for review.`;
             await load();
+            setNotice(summary);
           } catch (error: any) {
             setNotice(error?.message || "Could not auto-link safe family/variant matches.");
           } finally { setAutoLinking(false); }
