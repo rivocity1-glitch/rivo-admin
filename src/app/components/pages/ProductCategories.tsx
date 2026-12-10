@@ -97,9 +97,12 @@ export default function ProductCategories() {
     setError("");
     setNotice("");
     const nextStatus = category.status === "active" ? "inactive" : "active";
+    const affectedIds = category.parent_id
+      ? [category.id]
+      : [category.id, ...(childrenByParent.get(category.id) || []).map(child => child.id)];
     const { error: updateError } = await supabase.from("product_categories")
       .update({ status: nextStatus, updated_at: new Date().toISOString() })
-      .eq("id", category.id);
+      .in("id", affectedIds);
     if (updateError) { setError(updateError.message); return; }
     setNotice(`${category.name} is now ${nextStatus}.`);
     await load();
@@ -129,7 +132,7 @@ export default function ProductCategories() {
           <label className="space-y-1 text-xs font-semibold text-slate-600">Parent department
             <select value={parentId} onChange={event => setParentId(event.target.value)} className={inputClass}>
               <option value="">Create top-level department</option>
-              {roots.map(root => <option key={root.id} value={root.id}>{root.name}</option>)}
+              {roots.filter(root => root.status === "active").map(root => <option key={root.id} value={root.id}>{root.name}</option>)}
             </select>
           </label>
           <label className="space-y-1 text-xs font-semibold text-slate-600">Display order
