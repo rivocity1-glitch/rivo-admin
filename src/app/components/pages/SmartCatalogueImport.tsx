@@ -84,7 +84,7 @@ export default function SmartCatalogueImport() {
   const [catalogueView,setCatalogueView]=useState<"import"|"matching"|"requests"|"master">("import");
 
   const loadCategories=async()=>{
-    const {data,error}=await supabase.from("product_categories").select("id,name").order("name");
+    const {data,error}=await supabase.from("product_categories").select("id,name").not("parent_id","is",null).order("name");
     if(error)throw error;setCategories(data||[]);return data||[];
   };
   const handleFile=async(file?:File)=>{
