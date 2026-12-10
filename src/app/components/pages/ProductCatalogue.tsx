@@ -52,7 +52,7 @@ export default function ProductCatalogue() {
     finally { setLoading(false); }
   },[query,categoryFilter,page]);
   useEffect(()=>{void load();},[load]);
-  useEffect(()=>{(async()=>{const {data,error}=await supabase.from("product_categories").select("id,name").not("parent_id","is",null).order("name");if(error){setError(error.message);return;}setCategories(data||[]);})();},[]);
+  useEffect(()=>{(async()=>{const {data,error}=await supabase.from("product_categories").select("id,name").eq("status","active").not("parent_id","is",null).order("name");if(error){setError(error.message);return;}setCategories(data||[]);})();},[]);
 
   const startEdit = (product:MasterProduct) => {
     editingIdRef.current=product.id;
