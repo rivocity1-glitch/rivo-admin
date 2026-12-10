@@ -116,17 +116,39 @@ export default function SmartCatalogueImport() {
       if(masterResult.error)throw masterResult.error;
       const normalizeCategory=(v:string)=>normalize(v);
       const categoryAliases: Record<string, string[]> = {
-        "Grocery": ["groceries","food","food products","fmcg","edible oil","cooking oil","oil and ghee","oil & ghee","staples","grocery and staples"],
-        "Bakery": ["biscuits","cookies","bread","cakes","rusk","bakery products","confectionery"],
-        "Beverages": ["drinks","soft drinks","juice","juices","water","tea and coffee","beverage"],
-        "Dairy": ["milk products","dairy products","milk","ghee","butter","cheese","paneer","curd","yogurt"],
-        "Personal Care": ["personalcare","beauty","skin care","hair care","oral care","hygiene"],
-        "Home & Kitchen": ["home","kitchen","household","cleaning","utensils"],
+        "Grocery": ["groceries","food","food products","fmcg","staples","grocery and staples"],
         "Fruits & Vegetables": ["fruits","vegetables","fresh produce"],
+        "Dairy": ["dairy products","milk products"],
+        "Bakery": ["bread","cakes","rusk","bakery products"],
+        "Personal Care": ["personalcare","beauty","hygiene"],
+        "Home & Kitchen": ["home","kitchen","utensils"],
         "Medical": ["healthcare","health","pharmacy","medicines"],
         "Pet Food": ["pet","pet supplies","petcare"],
         "Stationery": ["stationary","office supplies","school supplies"],
-        "Electronics": ["electronic","mobile accessories","accessories"]
+        "Electronics": ["electronic","electronics"],
+        "Biscuits & Cookies": ["biscuits","cookies","confectionery"],
+        "Chips & Crisps": ["chips","crisps","wafers"],
+        "Namkeen & Savoury Snacks": ["namkeen","bhujia","farsan"],
+        "Chocolates & Candies": ["chocolate","candies","toffee"],
+        "Indian Sweets": ["indian sweets","mithai","pedha","barfi"],
+        "Milk & Milk Drinks": ["milk","flavoured milk"],
+        "Curd & Yogurt": ["curd","dahi","yogurt"],
+        "Paneer & Tofu": ["paneer","tofu"],
+        "Butter & Ghee": ["butter","ghee"],
+        "Cheese": ["cheese"],
+        "Eggs": ["eggs","egg"],
+        "Tea & Coffee": ["tea and coffee","tea","coffee"],
+        "Soft Drinks & Soda": ["soft drinks","cold drinks","soda","cola"],
+        "Fruit Juices & Drinks": ["juice","juices"],
+        "Packaged Water": ["water","mineral water"],
+        "Skin Care": ["skin care","skincare"],
+        "Hair Care": ["hair care","haircare"],
+        "Oral Care": ["oral care","dental care"],
+        "Bath & Body Care": ["bath and body","soap","body wash"],
+        "Smartphones": ["mobile phones","smartphones"],
+        "Chargers, Cables & Power Banks": ["mobile accessories","chargers","cables"],
+        "Tools & Hardware": ["hardware","tools"],
+        "Flowers & Plants": ["flowers","florist"]
       };
       const inferCategory = (r: typeof records[number]) => {
         const supplied = normalizeCategory(r.category);
@@ -139,16 +161,44 @@ export default function SmartCatalogueImport() {
         const haystack = normalize([r.name,r.brand,r.category,r.product_variant,r.description,r.manufacturer].filter(Boolean).join(" "));
         const has = (...terms:string[]) => terms.some(term => haystack.includes(normalize(term)));
         const inferredName =
-          has("sunflower oil","refined oil","groundnut oil","soyabean oil","soya oil","mustard oil","rice bran oil","edible oil","cooking oil","olive oil","fortune oil","atta","wheat flour","maida","besan","rice","dal","pulses","lentils","sugar","salt","spices","masala","tea","coffee","noodles","pasta","sauce","pickle","jam","honey","grocery") ? "Grocery" :
-          has("milk","paneer","curd","dahi","yogurt","butter","cheese","cream","lassi") ? "Dairy" :
-          has("biscuit","cookie","bread","bun","pav","cake","rusk","toast","muffin","croissant","bakery") ? "Bakery" :
-          has("juice","soft drink","cold drink","water bottle","soda","cola","energy drink","beverage") ? "Beverages" :
-          has("shampoo","soap","toothpaste","toothbrush","face wash","body lotion","detergent","sanitary","deodorant","hair oil","skin cream") ? "Personal Care" :
-          has("mobile","charger","cable","earphone","headphone","electronics","power bank") ? "Electronics" :
+          has("biscuit","cookie","parle-g","britannia") ? "Biscuits & Cookies" :
+          has("chips","crisps","wafers") ? "Chips & Crisps" :
+          has("namkeen","bhujia","sev","farsan") ? "Namkeen & Savoury Snacks" :
+          has("chocolate","candy","toffee") ? "Chocolates & Candies" :
+          has("ladoo","barfi","pedha","gulab jamun","rasgulla","mithai") ? "Indian Sweets" :
+          has("sunflower oil","refined oil","groundnut oil","soyabean oil","soya oil","mustard oil","rice bran oil","edible oil","cooking oil","olive oil") ? "Edible Oils & Ghee" :
+          has("atta","wheat flour","maida","besan","sooji","suji") ? "Atta, Flour & Sooji" :
+          has("rice") ? "Rice & Rice Products" :
+          has("dal","pulses","lentils","rajma","chana") ? "Dals, Pulses & Beans" :
+          has("spices","masala","turmeric","mustard seeds","cumin","hing") ? "Spices & Masalas" :
+          has("milk","taaza","toned milk","full cream milk") ? "Milk & Milk Drinks" :
+          has("curd","dahi","yogurt","lassi") ? "Curd & Yogurt" :
+          has("paneer","tofu") ? "Paneer & Tofu" :
+          has("butter","ghee") ? "Butter & Ghee" :
+          has("cheese") ? "Cheese" :
+          has("egg") ? "Eggs" :
+          has("bread","bun","pav","cake","rusk","toast","muffin","croissant") ? "Bakery" :
+          has("tea","coffee") ? "Tea & Coffee" :
+          has("juice") ? "Fruit Juices & Drinks" :
+          has("water bottle","mineral water") ? "Packaged Water" :
+          has("soft drink","cold drink","soda","cola","energy drink") ? "Soft Drinks & Soda" :
+          has("shampoo","hair oil","conditioner") ? "Hair Care" :
+          has("toothpaste","toothbrush","mouthwash") ? "Oral Care" :
+          has("soap","body wash","body lotion") ? "Bath & Body Care" :
+          has("face wash","skin cream","moisturizer","sunscreen") ? "Skin Care" :
+          has("detergent","washing powder","fabric softener") ? "Laundry & Detergents" :
+          has("dishwash","dish wash") ? "Dishwash & Kitchen Cleaners" :
+          has("floor cleaner","toilet cleaner","surface cleaner") ? "Home & Surface Cleaners" :
+          has("mobile","smartphone","iphone","android phone") ? "Smartphones" :
+          has("charger","cable","power bank","earphone","headphone") ? "Chargers, Cables & Power Banks" :
+          has("laptop","computer","keyboard","mouse","monitor") ? "Computers & Laptops" :
           has("notebook","pen","pencil","marker","stationery","paper") ? "Stationery" :
-          has("dog food","cat food","pet food") ? "Pet Food" :
+          has("dog food","cat food","pet food","kibble") ? "Pet Food & Treats" :
           has("medicine","tablet","capsule","syrup","medical") ? "Medical" :
-          has("utensil","cookware","kitchen","cleaner","dishwash","floor cleaner") ? "Home & Kitchen" : "";
+          has("flower","bouquet","rose","garland") ? "Flowers & Plants" :
+          has("utensil","cookware","kitchen","container","cooker") ? "Kitchen Tools & Utensils" :
+          has("car","bike","motorcycle","helmet") ? "Car & Bike Accessories" :
+          has("sunflower oil","rice","atta","dal","sugar","salt","spice","masala","grocery") ? "Grocery" : "";
         return inferredName ? categoryRows.find(c => normalizeCategory(c.name) === normalizeCategory(inferredName)) : undefined;
       };
       const mapped=records.map((r,i)=>{
