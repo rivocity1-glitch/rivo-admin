@@ -198,6 +198,23 @@ export default function SmartCatalogueImport() {
           has("flower","bouquet","rose","garland") ? "Flowers & Plants" :
           has("utensil","cookware","kitchen","container","cooker") ? "Kitchen Tools & Utensils" :
           has("car","bike","motorcycle","helmet") ? "Car & Bike Accessories" :
+          has("chicken","poultry") ? "Chicken & Poultry" :
+          has("mutton","lamb","goat meat") ? "Mutton & Lamb" :
+          has("fish","rohu","pomfret","surmai") ? "Fresh Fish" :
+          has("prawn","shrimp","crab","seafood") ? "Prawns & Seafood" :
+          has("baby food","infant formula","baby cereal") ? "Baby Food & Formula" :
+          has("diaper","diapers","baby wipes") ? "Diapers & Wipes" :
+          has("sofa","chair","table","wardrobe","furniture") ? "Living Room Furniture" :
+          has("book","textbook","novel","workbook") ? "Books & Educational Material" :
+          has("toy","doll","action figure") ? "Toys & Action Figures" :
+          has("board game","playing cards","chess","carrom") ? "Board & Card Games" :
+          has("dumbbell","treadmill","yoga mat","fitness") ? "Fitness & Exercise Equipment" :
+          has("cricket bat","football","badminton","sports equipment") ? "Sports Equipment" :
+          has("hammer","drill","wrench","screw","bolt","hardware") ? "Tools & Hardware" :
+          has("flower","bouquet","rose","garland") ? "Flowers & Plants" :
+          has("gift","greeting card","occasion") ? "Gifts & Occasion Items" :
+          has("local specialty","regional product","handmade") ? "Regional & Local Products" :
+          has("shirt","jeans","saree","kurti","footwear","shoes") ? "Fashion" :
           has("sunflower oil","rice","atta","dal","sugar","salt","spice","masala","grocery") ? "Grocery" : "";
         return inferredName ? categoryRows.find(c => normalizeCategory(c.name) === normalizeCategory(inferredName)) : undefined;
       };
