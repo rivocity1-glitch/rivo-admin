@@ -171,6 +171,11 @@ export default function SmartCatalogueImport() {
           has("rice") ? "Rice & Rice Products" :
           has("dal","pulses","lentils","rajma","chana") ? "Dals, Pulses & Beans" :
           has("spices","masala","turmeric","mustard seeds","cumin","hing") ? "Spices & Masalas" :
+          has("sugar","salt","jaggery","sweetener") ? "Salt, Sugar & Sweeteners" :
+          has("almond","cashew","pistachio","raisin","walnut","peanut","dry fruit") ? "Dry Fruits, Nuts & Seeds" :
+          has("pickle","chutney","ketchup","sauce","vinegar") ? "Pickles, Chutneys & Condiments" :
+          has("noodles","pasta","vermicelli") ? "Instant Noodles & Pasta" :
+          has("oats","cornflakes","muesli","cereal","granola") ? "Breakfast & Cereals" :
           has("milk","taaza","toned milk","full cream milk") ? "Milk & Milk Drinks" :
           has("curd","dahi","yogurt","lassi") ? "Curd & Yogurt" :
           has("paneer","tofu") ? "Paneer & Tofu" :
