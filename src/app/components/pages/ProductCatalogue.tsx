@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Search, Plus, Pencil, ExternalLink, Save, RefreshCw, X, Image as ImageIcon, Trash2, CheckSquare, Square, Filter } from "lucide-react";
 import { supabase } from "../../../lib/supabase";
+import ProductFamilies from "./ProductFamilies";
 
 type Category = { id: string; name: string };
 type MasterProduct = {
@@ -15,6 +16,7 @@ const inputClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2
 
 export default function ProductCatalogue() {
   const [products,setProducts] = useState<MasterProduct[]>([]);
+  const [catalogueSection, setCatalogueSection] = useState<"products" | "families">("products");
   const [categories,setCategories] = useState<Category[]>([]);
   const [query,setQuery] = useState("");
   const [categoryFilter,setCategoryFilter] = useState("");
@@ -172,6 +174,11 @@ export default function ProductCatalogue() {
   const categoryName=(id:string|null)=>categories.find(c=>c.id===id)?.name||"—";
 
   return <div className="space-y-5">
+    <div className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-white p-1 text-sm">
+      <button type="button" onClick={() => setCatalogueSection("products")} className={`rounded-md px-4 py-2 font-semibold ${catalogueSection === "products" ? "bg-emerald-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}>Master products</button>
+      <button type="button" onClick={() => setCatalogueSection("families")} className={`rounded-md px-4 py-2 font-semibold ${catalogueSection === "families" ? "bg-emerald-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}>Product families</button>
+    </div>
+    {catalogueSection === "families" ? <ProductFamilies /> : <>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><p className="text-xs font-bold uppercase tracking-widest text-emerald-700">RivoCity Admin</p><h1 className="mt-1 text-2xl font-bold text-slate-900">Master Product Catalogue</h1><p className="mt-1 text-sm text-slate-500">Search, filter, add, edit and manage shared products and images.</p></div>
       <button onClick={startNew} className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white"><Plus size={16}/> Add product</button>
@@ -204,5 +211,6 @@ export default function ProductCatalogue() {
       <div className="flex justify-end gap-2 border-t p-5"><button onClick={closeModal} className="rounded-lg border px-4 py-2 text-sm">Cancel</button><button disabled={saving} onClick={()=>void save()} className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><Save size={15}/>{saving?"Saving…":editingIdRef.current?"Update product":"Save product"}</button></div>
     </div></div>}
     {bulkOpen&&<div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 p-4"><div className="mx-auto my-8 max-w-xl rounded-2xl bg-white shadow-xl"><div className="flex items-center justify-between border-b p-5"><div><h2 className="text-lg font-bold">Bulk edit products</h2><p className="text-xs text-slate-500">Only non-empty fields below will be changed on {selected.length} selected products.</p></div><button onClick={()=>setBulkOpen(false)} className="rounded-lg p-2"><X size={18}/></button></div><div className="grid gap-3 p-5 sm:grid-cols-2"><label className="space-y-1 text-xs font-semibold text-slate-600">Brand<input value={bulk.brand} onChange={e=>setBulk(v=>({...v,brand:e.target.value}))} className={inputClass}/></label><label className="space-y-1 text-xs font-semibold text-slate-600">Category<select value={bulk.category_id} onChange={e=>setBulk(v=>({...v,category_id:e.target.value}))} className={inputClass}><option value="">No change</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label className="space-y-1 text-xs font-semibold text-slate-600">Manufacturer<input value={bulk.manufacturer} onChange={e=>setBulk(v=>({...v,manufacturer:e.target.value}))} className={inputClass}/></label><label className="space-y-1 text-xs font-semibold text-slate-600">Unit<input value={bulk.unit} onChange={e=>setBulk(v=>({...v,unit:e.target.value}))} className={inputClass}/></label><label className="space-y-1 text-xs font-semibold text-slate-600">Status<select value={bulk.status} onChange={e=>setBulk(v=>({...v,status:e.target.value}))} className={inputClass}><option value="">No change</option><option value="active">Active</option><option value="inactive">Inactive</option></select></label><label className="space-y-1 text-xs font-semibold text-slate-600 sm:col-span-2">Shared image URL<input value={bulk.image_url} onChange={e=>setBulk(v=>({...v,image_url:e.target.value}))} placeholder="Optional — applies same URL to all selected products" className={inputClass}/></label></div><div className="flex justify-end gap-2 border-t p-5"><button onClick={()=>setBulkOpen(false)} className="rounded-lg border px-4 py-2 text-sm">Cancel</button><button disabled={bulkSaving} onClick={()=>void applyBulkEdit()} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{bulkSaving?"Updating…":"Apply changes"}</button></div></div></div>}
+    </>}
   </div>;
 }
