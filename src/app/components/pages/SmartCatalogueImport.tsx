@@ -234,9 +234,14 @@ export default function SmartCatalogueImport() {
           has("sunflower oil","rice","atta","dal","sugar","salt","spice","masala","grocery") ? "Grocery" : "";
         return inferredName ? categoryRows.find(c => normalizeCategory(c.name) === normalizeCategory(inferredName)) : undefined;
       };
+      const {data: categoryPreview,error: categoryPreviewError}=await supabase.rpc("resolve_catalogue_import_categories",{
+        p_rows:records.map(r=>({name:r.name,product_variant:r.product_variant,category:r.category,source_subcategory:r.source_subcategory}))
+      });
+      if(categoryPreviewError)throw categoryPreviewError;
+      const resolvedCategoryByIndex=new Map<number,string>((categoryPreview||[]).map((item:any)=>[Number(item.source_index),String(item.category_id||"")]));
       const mapped=records.map((r,i)=>{
         const cat=inferCategory(r);
-        return {...r,key:`csv-${Date.now()}-${i}`,category_id:cat?.id||"",selected:true,status:"New" as const,imageUrl:"",imageQuery:[r.name,r.brand,r.pack_size||r.weight,r.product_variant,r.packaging_type,"product packaging"].filter(Boolean).join(" "),imageResults:[],imageMessage:"",searching:false,savingImage:false,};
+        return {...r,key:`csv-${Date.now()}-${i}`,category_id:cat?.id||resolvedCategoryByIndex.get(i)||"",selected:true,status:"New" as const,imageUrl:"",imageQuery:[r.name,r.brand,r.pack_size||r.weight,r.product_variant,r.packaging_type,"product packaging"].filter(Boolean).join(" "),imageResults:[],imageMessage:"",searching:false,savingImage:false,};
       });
       const identity=(p:any)=>({name:normalize(p.name||""),brand:normalize(p.brand||""),pack:normalize(p.pack_size||p.weight||""),unit:normalize(p.unit||""),variant:normalize(p.product_variant||""),packaging:normalize(p.packaging_type||"")});
       const sameIdentity=(a:any,b:any)=>{const x=identity(a),y=identity(b);return x.name===y.name&&x.brand===y.brand&&x.pack===y.pack&&x.unit===y.unit&&x.variant===y.variant&&x.packaging===y.packaging;};
