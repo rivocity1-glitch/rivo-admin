@@ -109,11 +109,21 @@ export default function SmartCatalogueImport() {
         if (!parsed) throw (lastError instanceof Error ? lastError : new Error("No worksheet contains a recognizable product-name column."));
         records = parsed;
       } else { records = recordsFromCsv(await file.text()); }
-      const [categoryRows,masterResult]=await Promise.all([
+      const [categoryRows,existing]=await Promise.all([
         loadCategories(),
-        supabase.from("universal_products").select("id,name,brand,barcode,weight,pack_size,unit,product_variant,packaging_type")
+        (async()=>{
+          const all:any[]=[];
+          for(let from=0;;from+=1000){
+            const page=await supabase.from("universal_products")
+              .select("id,name,brand,barcode,weight,pack_size,unit,product_variant,packaging_type")
+              .order("created_at",{ascending:true}).range(from,from+999);
+            if(page.error)throw page.error;
+            all.push(...(page.data||[]));
+            if((page.data||[]).length<1000)break;
+          }
+          return all;
+        })()
       ]);
-      if(masterResult.error)throw masterResult.error;
       const normalizeCategory=(v:string)=>normalize(v);
       const categoryAliases: Record<string, string[]> = {
         "Grocery": ["groceries","food","food products","fmcg","staples","grocery and staples"],
@@ -227,7 +237,6 @@ export default function SmartCatalogueImport() {
         const cat=inferCategory(r);
         return {...r,key:`csv-${Date.now()}-${i}`,category_id:cat?.id||"",selected:true,status:"New" as const,imageUrl:"",imageQuery:[r.name,r.brand,r.pack_size||r.weight,r.product_variant,r.packaging_type,"product packaging"].filter(Boolean).join(" "),imageResults:[],imageMessage:"",searching:false,savingImage:false,};
       });
-      const existing=masterResult.data||[];
       const identity=(p:any)=>({name:normalize(p.name||""),brand:normalize(p.brand||""),pack:normalize(p.pack_size||p.weight||""),unit:normalize(p.unit||""),variant:normalize(p.product_variant||""),packaging:normalize(p.packaging_type||"")});
       const sameIdentity=(a:any,b:any)=>{const x=identity(a),y=identity(b);return x.name===y.name&&x.brand===y.brand&&x.pack===y.pack&&x.unit===y.unit&&x.variant===y.variant&&x.packaging===y.packaging;};
       const seen: any[]=[];
@@ -239,7 +248,7 @@ export default function SmartCatalogueImport() {
         const csvIdentityMatch=!barcode?seen.find(p=>sameIdentity(row,p)):undefined;
         const barcodeMatch=databaseBarcodeMatch||csvBarcodeMatch;
         const exactIdentityMatch=databaseIdentityMatch||csvIdentityMatch||(barcodeMatch&&sameIdentity(row,barcodeMatch));
-        const status=barcodeMatch&&!sameIdentity(row,barcodeMatch)?"Needs Review":(exactIdentityMatch?"Duplicate":"New");
+        const status=!row.category_id?"Needs Review":(barcodeMatch&&!sameIdentity(row,barcodeMatch)?"Needs Review":(exactIdentityMatch?"Duplicate":"New"));
         seen.push(row);
         return {...row,status:status as ProductRow["status"],selected:status==="New"};
       });
@@ -256,13 +265,20 @@ export default function SmartCatalogueImport() {
     if(!selected.length){setError("Select at least one new product.");return;}
     setBusy(true);setError("");setNotice("");
     try{
-      const payload=selected.map(r=>({name:r.name.trim(),brand:r.brand.trim()||null,category_id:r.category_id||null,barcode:r.barcode.trim()||null,manufacturer:r.manufacturer.trim()||null,weight:r.weight.trim()||r.pack_size.trim()||null,pack_size:r.pack_size.trim()||r.weight.trim()||null,product_variant:r.product_variant.trim()||null,packaging_type:r.packaging_type.trim()||null,unit:r.unit.trim()||null,description:r.description.trim()||null,status:"active"}));
-      const inserted: any[]=[];
-      for(let i=0;i<payload.length;i+=100){
-        const {data,error}=await supabase.from("universal_products").insert(payload.slice(i,i+100)).select("id,source_catalogue_id,name,brand,category_id,barcode,manufacturer,weight,pack_size,product_variant,packaging_type,unit,description,image_url");
-        if(error)throw error;inserted.push(...(data||[]));
+      const payload=selected.map(r=>({name:r.name.trim(),brand:r.brand.trim()||null,category_id:r.category_id||null,barcode:r.barcode.trim()||null,manufacturer:r.manufacturer.trim()||null,weight:r.weight.trim()||r.pack_size.trim()||null,pack_size:r.pack_size.trim()||r.weight.trim()||null,product_variant:r.product_variant.trim()||null,packaging_type:r.packaging_type.trim()||null,unit:r.unit.trim()||null,description:r.description.trim()||null}));
+      const {data,error}=await supabase.rpc("admin_import_universal_catalogue_batch",{p_rows:payload});
+      if(error)throw error;
+      const result=data as {created?:number;existing?:number;needs_review?:number;results?:Array<{source_index:number;action:string;product_id?:string;name?:string;brand?:string|null;category_id?:string|null}>};
+      const created=(result?.results||[]).filter(item=>item.action==="created"&&item.product_id);
+      const insertedRows=created.map(item=>{
+        const source=selected[item.source_index];
+        return {...source,id:item.product_id,name:item.name||source.name,brand:item.brand||"",category_id:item.category_id||"",imageUrl:source.imageUrl||"",imageQuery:[source.name,source.brand,source.pack_size||source.weight,source.product_variant,source.packaging_type,"product packaging"].filter(Boolean).join(" "),imageResults:[],imageMessage:"",searching:false,savingImage:false};
+      });
+      if(!insertedRows.length){
+        setRows([]);setStage("upload");
+        setNotice(`Import checked: ${result?.existing||0} already existed, ${result?.needs_review||0} need category or identity review, and no new products were created.`);
+        return;
       }
-      const insertedRows=inserted.map((p:any)=>{
         const source=selected.find(r=>normalize(r.name)===normalize(p.name||"")&&normalize(r.brand)===normalize(p.brand||"")&&normalize(r.pack_size||r.weight)===normalize(p.pack_size||p.weight||"")&&normalize(r.product_variant)===normalize(p.product_variant||"")&&normalize(r.packaging_type)===normalize(p.packaging_type||""));
         return { ...source!,id:p.id,name:p.name||source!.name,brand:p.brand||"",category_id:p.category_id||"",imageUrl:source!.imageUrl||p.image_url||"",imageQuery:[p.name||source!.name,source!.brand,source!.pack_size||source!.weight,source!.product_variant,source!.packaging_type,"product packaging"].filter(Boolean).join(" "), imageResults:[],imageMessage:"",searching:false,savingImage:false, };
       });
@@ -283,7 +299,7 @@ export default function SmartCatalogueImport() {
           if (aliasInsertError && aliasInsertError.code !== "23505") throw aliasInsertError;
         }
       }
-      setRows(insertedRows);setStage("images");setNotice(`Created ${insertedRows.length} master products. Add image URLs manually using Google Images.`);
+      setRows(insertedRows);setStage("images");setNotice(`Created ${result?.created||insertedRows.length} master products; ${result?.existing||0} matched existing products; ${result?.needs_review||0} need review. Add images to newly created products.`);
     }catch(e:any){setError(e?.message||"Product import failed.");}
     finally{setBusy(false);}
   };
