@@ -134,6 +134,7 @@ DECLARE
   v_idx integer := 0;
   v_name text;
   v_brand text;
+  v_status text;
   v_barcode text;
   v_pack text;
   v_unit text;
@@ -169,6 +170,8 @@ BEGIN
       CONTINUE;
     END IF;
     v_brand := nullif(trim(v_row->>'brand'),'');
+    v_status := coalesce(nullif(trim(v_row->>'status'),''),'active');
+    IF v_status NOT IN ('active','inactive','archived') THEN v_status := 'active'; END IF;
     v_barcode := nullif(regexp_replace(coalesce(v_row->>'barcode',''),'[[:space:]]+','','g'),'');
     v_pack := nullif(trim(coalesce(v_row->>'pack_size',v_row->>'weight')),'');
     v_unit := nullif(trim(v_row->>'unit'),'');
@@ -260,7 +263,7 @@ BEGIN
         v_name,v_brand,v_category_id,v_barcode,
         nullif(trim(v_row->>'manufacturer'),''),
         v_pack,v_unit,nullif(trim(v_row->>'description'),''),
-        v_variant,v_packaging,v_pack,'active',
+        v_variant,v_packaging,v_pack,v_status,
         CASE WHEN v_category_id IS NULL THEN 'needs_review' ELSE NULL END,
         CASE WHEN v_category_id IS NULL THEN 'Category could not be resolved to an active leaf category during admin import.' ELSE NULL END
       ) RETURNING id INTO v_new_id;
@@ -283,6 +286,7 @@ BEGIN
 END;
 $function$
 ;
+
 
 
 
