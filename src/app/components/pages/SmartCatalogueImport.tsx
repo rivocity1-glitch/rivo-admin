@@ -8,7 +8,7 @@ import VendorCatalogueRequests from "./VendorCatalogueRequests";
 type ProductRow = {
   key: string; id?: string; name: string; brand: string; category_id: string; source_company: string; source_sku: string; source_subcategory: string;
   barcode: string; manufacturer: string; weight: string; unit: string; description: string; product_variant: string; packaging_type: string; pack_size: string;
-  selected: boolean; status: "New" | "Duplicate" | "Needs Review"; reviewReason?: "category" | "barcode"; exactIdentityMatch?: boolean;
+  selected: boolean; status: "New" | "Duplicate" | "Needs Review"; reviewReason?: "category" | "barcode" | "source_sku"; exactIdentityMatch?: boolean;
   imageUrl: string; imageQuery: string; imageResults: ImageResult[]; imageMessage: string;
   searching: boolean; savingImage: boolean;
 };
@@ -67,7 +67,7 @@ function recordsFromGrid(grid: unknown[][]) {
     const explicitPackaging=get(values,"packaging_type");
     const explicitProductVariant=get(values,"product_variant");
     const packSize=get(values,"pack_size")||get(values,"weight");
-    return {line:headerIndex+i+2,name:get(values,"name"),brand:get(values,"brand"),category:get(values,"category")||get(values,"source_subcategory"),source_company:get(values,"source_company"),source_sku:get(values,"source_sku"),source_subcategory:get(values,"source_subcategory"),barcode:get(values,"barcode"),manufacturer:get(values,"manufacturer")||get(values,"source_company"),weight:get(values,"weight")||packSize,pack_size:packSize,unit:get(values,"unit"),product_variant:explicitProductVariant||(rawVariant&&!isPackagingType(rawVariant)?rawVariant:""),packaging_type:explicitPackaging||(rawVariant&&isPackagingType(rawVariant)?rawVariant:""),description:get(values,"description")};
+    return {line:headerIndex+i+2,name:get(values,"name"),brand:get(values,"brand"),category:get(values,"source_subcategory")||get(values,"category"),source_company:get(values,"source_company"),source_sku:get(values,"source_sku"),source_subcategory:get(values,"source_subcategory"),barcode:get(values,"barcode"),manufacturer:get(values,"manufacturer")||get(values,"source_company"),weight:get(values,"weight")||packSize,pack_size:packSize,unit:get(values,"unit"),product_variant:explicitProductVariant||(rawVariant&&!isPackagingType(rawVariant)?rawVariant:""),packaging_type:explicitPackaging||(rawVariant&&isPackagingType(rawVariant)?rawVariant:""),description:get(values,"description")};
   }).filter(row=>row.name);
 }
 function recordsFromCsv(text: string) { return recordsFromGrid(parseCsv(text)); }
