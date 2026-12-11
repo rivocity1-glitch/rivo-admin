@@ -190,6 +190,14 @@ BEGIN
       v_category_id := NULL;
     END IF;
 
+    -- If the caller did not supply a valid leaf ID, infer only when a deterministic rule exists.
+    IF v_category_id IS NULL THEN
+      v_category_id := public.rivocity_resolve_leaf_category(
+        v_name,
+        nullif(trim(v_row->>'category'),'')
+      );
+    END IF;
+
     v_fingerprint := md5(concat_ws('|',
       public.rivocity_normalize_product_name(v_name),
       lower(coalesce(v_brand,'')),
@@ -275,6 +283,7 @@ BEGIN
 END;
 $function$
 ;
+
 
 
 UPDATE public.universal_product_families f
