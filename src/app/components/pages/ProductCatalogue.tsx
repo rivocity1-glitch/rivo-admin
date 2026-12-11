@@ -67,6 +67,7 @@ export default function ProductCatalogue() {
   const setField = (key:keyof Form,value:string) => setForm(current=>({...current,[key]:value}));
   const save = async () => {
     if(!form.name.trim()){setError("Product name is required.");return;}
+    if(!form.category_id){setError("Select an active leaf category before saving a master product.");return;}
     if(form.image_url?.trim()&&!/^https?:\/\//i.test(form.image_url.trim())){setError("Image address must start with http:// or https://.");return;}
     const targetId=editingIdRef.current;
     setSaving(true);setError("");setNotice("");
@@ -88,9 +89,24 @@ export default function ProductCatalogue() {
         if((data.image_url||null)!==(payload.image_url||null))throw new Error("Product details saved, but Supabase did not confirm the image URL. Refresh and check database permissions.");
         setNotice("Master product updated. Image URL verified in the database; vendor-specific image overrides were left unchanged.");
       } else {
-        const {error}=await supabase.from("universal_products").insert(payload).select("id").single();
+        const {data,error}=await supabase.rpc("admin_import_universal_catalogue_batch",{p_rows:[{
+          name:payload.name,brand:payload.brand,barcode:payload.barcode,category_id:payload.category_id,
+          pack_size:payload.pack_size,weight:payload.weight,unit:payload.unit,
+          product_variant:payload.product_variant,packaging_type:payload.packaging_type,
+          manufacturer:payload.manufacturer,description:payload.description
+        }]});
         if(error)throw error;
-        setNotice("Master product created.");
+        const result=data as {created?:number;existing?:number;needs_review?:number;results?:Array<{action:string;product_id?:string;reason?:string}>};
+        const item=result?.results?.[0];
+        if(!item?.product_id||item.action==="needs_review")throw new Error(item?.reason||"Product could not be saved because its identity or category needs review.");
+        if(payload.image_url){
+          const {data:imageData,error:imageError}=await supabase.from("universal_products").update({
+            image_url:payload.image_url,verification_status:"approved",data_review_status:"approved"
+          }).eq("id",item.product_id).select("id,image_url").single();
+          if(imageError)throw imageError;
+          if(!imageData?.id||(imageData.image_url||null)!==payload.image_url)throw new Error("Product was matched, but the shared image URL could not be verified.");
+        }
+        setNotice(item.action==="created"?"Master product created.":"An existing master product matched this identity; duplicate creation was prevented.");
       }
       setModalOpen(false); editingIdRef.current=null; setEditing(null); setForm({...emptyForm}); await load();
     } catch(e:any){setError(e?.message||"Could not save product.");}
