@@ -176,7 +176,7 @@ export default function SmartCatalogueImport() {
           has("namkeen","bhujia","sev","farsan") ? "Namkeen & Savoury Snacks" :
           has("chocolate","candy","toffee") ? "Chocolates & Candies" :
           has("ladoo","barfi","pedha","gulab jamun","rasgulla","mithai") ? "Indian Sweets" :
-          has("sunflower oil","refined oil","groundnut oil","soyabean oil","soya oil","mustard oil","rice bran oil","edible oil","cooking oil","olive oil") ? "Edible Oils & Ghee" :
+          has("sunflower oil","refined oil","groundnut oil","soyabean oil","soya oil","mustard oil","rice bran oil","edible oil","cooking oil","olive oil","saffola") ? "Edible Oils & Ghee" :
           has("atta","wheat flour","maida","besan","sooji","suji") ? "Atta, Flour & Sooji" :
           has("rice") ? "Rice & Rice Products" :
           has("dal","pulses","lentils","rajma","chana") ? "Dals, Pulses & Beans" :
@@ -184,7 +184,7 @@ export default function SmartCatalogueImport() {
           has("sugar","salt","jaggery","sweetener") ? "Salt, Sugar & Sweeteners" :
           has("almond","cashew","pistachio","raisin","walnut","peanut","dry fruit") ? "Dry Fruits, Nuts & Seeds" :
           has("pickle","chutney","ketchup","sauce","vinegar") ? "Pickles, Chutneys & Condiments" :
-          has("noodles","pasta","vermicelli") ? "Instant Noodles & Pasta" :
+          has("noodles","pasta","vermicelli","soup") ? "Instant Noodles & Pasta" :
           has("oats","cornflakes","muesli","cereal","granola") ? "Breakfast & Cereals" :
           has("milk","taaza","toned milk","full cream milk") ? "Milk & Milk Drinks" :
           has("curd","dahi","yogurt","lassi") ? "Curd & Yogurt" :
@@ -200,10 +200,10 @@ export default function SmartCatalogueImport() {
           has("shampoo","hair oil","conditioner") ? "Hair Care" :
           has("toothpaste","toothbrush","mouthwash") ? "Oral Care" :
           has("soap","body wash","body lotion") ? "Bath & Body Care" :
-          has("face wash","skin cream","moisturizer","sunscreen") ? "Skin Care" :
-          has("detergent","washing powder","fabric softener") ? "Laundry & Detergents" :
+          has("face wash","skin cream","moisturizer","sunscreen","serum","cleanser","facial","acne","aloe vera gel","uv fluid","clay mask","under eye","gel creme","skin quench","revitalift") ? "Skin Care" :
+          has("detergent","washing powder","fabric softener","matic liquid","surf excel","rin ") ? "Laundry & Detergents" :
           has("dishwash","dish wash") ? "Dishwash & Kitchen Cleaners" :
-          has("floor cleaner","toilet cleaner","surface cleaner") ? "Home & Surface Cleaners" :
+          has("floor cleaner","toilet cleaner","surface cleaner","domex","harpic") ? "Toilet & Bathroom Cleaners" :
           has("mobile","smartphone","iphone","android phone") ? "Smartphones" :
           has("charger","cable","power bank","earphone","headphone") ? "Chargers, Cables & Power Banks" :
           has("laptop","computer","keyboard","mouse","monitor") ? "Computers & Laptops" :
