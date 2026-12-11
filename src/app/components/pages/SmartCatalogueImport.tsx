@@ -280,9 +280,7 @@ export default function SmartCatalogueImport() {
         setNotice(`Import checked: ${result?.existing||0} already existed, ${result?.needs_review||0} need category or identity review, and no new products were created.`);
         return;
       }
-        const source=selected.find(r=>normalize(r.name)===normalize(p.name||"")&&normalize(r.brand)===normalize(p.brand||"")&&normalize(r.pack_size||r.weight)===normalize(p.pack_size||p.weight||"")&&normalize(r.product_variant)===normalize(p.product_variant||"")&&normalize(r.packaging_type)===normalize(p.packaging_type||""));
-        return { ...source!,id:p.id,name:p.name||source!.name,brand:p.brand||"",category_id:p.category_id||"",imageUrl:source!.imageUrl||p.image_url||"",imageQuery:[p.name||source!.name,source!.brand,source!.pack_size||source!.weight,source!.product_variant,source!.packaging_type,"product packaging"].filter(Boolean).join(" "), imageResults:[],imageMessage:"",searching:false,savingImage:false, };
-      });
+
       for (const product of insertedRows) {
         const alias = String(product.name || "").trim();
         // A repeated canonical name across different SKUs (for example pouch/bottle/jar) is not a safe name-only alias.
