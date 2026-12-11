@@ -93,7 +93,7 @@ export default function ProductCatalogue() {
           name:payload.name,brand:payload.brand,barcode:payload.barcode,category_id:payload.category_id,
           pack_size:payload.pack_size,weight:payload.weight,unit:payload.unit,
           product_variant:payload.product_variant,packaging_type:payload.packaging_type,
-          manufacturer:payload.manufacturer,description:payload.description
+          manufacturer:payload.manufacturer,description:payload.description,status:payload.status
         }]});
         if(error)throw error;
         const result=data as {created?:number;existing?:number;needs_review?:number;results?:Array<{action:string;product_id?:string;reason?:string}>};
