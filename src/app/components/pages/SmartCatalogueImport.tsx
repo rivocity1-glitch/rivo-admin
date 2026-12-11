@@ -271,9 +271,10 @@ export default function SmartCatalogueImport() {
       if(error)throw error;
       const result=data as {created?:number;existing?:number;needs_review?:number;results?:Array<{source_index:number;action:string;product_id?:string;name?:string;brand?:string|null;category_id?:string|null}>};
       const created=(result?.results||[]).filter(item=>item.action==="created"&&item.product_id);
-      const insertedRows=created.map(item=>{
+      const insertedRows=created.flatMap(item=>{
         const source=selected[item.source_index];
-        return {...source,id:item.product_id,name:item.name||source.name,brand:item.brand||"",category_id:item.category_id||"",imageUrl:source.imageUrl||"",imageQuery:[source.name,source.brand,source.pack_size||source.weight,source.product_variant,source.packaging_type,"product packaging"].filter(Boolean).join(" "),imageResults:[],imageMessage:"",searching:false,savingImage:false};
+        if(!source) return [];
+        return [{...source,id:item.product_id,name:item.name||source.name,brand:item.brand||"",category_id:item.category_id||"",imageUrl:source.imageUrl||"",imageQuery:[source.name,source.brand,source.pack_size||source.weight,source.product_variant,source.packaging_type,"product packaging"].filter(Boolean).join(" "),imageResults:[],imageMessage:"",searching:false,savingImage:false}];
       });
       if(!insertedRows.length){
         setRows([]);setStage("upload");
