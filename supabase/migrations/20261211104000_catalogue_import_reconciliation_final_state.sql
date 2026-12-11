@@ -285,7 +285,12 @@ SET category_id=public.rivocity_resolve_leaf_category(f.name,(
   WHERE m.family_id=f.id ORDER BY (c.parent_id IS NOT NULL) DESC LIMIT 1
 )),updated_at=now()
 WHERE (f.category_id IS NULL OR EXISTS(SELECT 1 FROM public.product_categories c WHERE c.id=f.category_id AND c.parent_id IS NULL))
-  AND public.rivocity_resolve_leaf_category(f.name,NULL) IS NOT NULL;
+  AND public.rivocity_resolve_leaf_category(f.name,(
+    SELECT sc.name FROM public.universal_product_family_members m
+    JOIN public.universal_products up ON up.id=m.source_universal_product_id
+    JOIN public.product_categories sc ON sc.id=up.category_id
+    WHERE m.family_id=f.id ORDER BY (sc.parent_id IS NOT NULL) DESC LIMIT 1
+  )) IS NOT NULL;
 
 UPDATE public.universal_product_families f
 SET category_id=(SELECT c.id FROM public.product_categories c WHERE c.name='Skin Care' AND c.parent_id IS NOT NULL LIMIT 1),updated_at=now()
@@ -296,6 +301,20 @@ SET category_id=f.category_id,updated_at=now()
 FROM public.universal_product_family_members m
 JOIN public.universal_product_families f ON f.id=m.family_id
 WHERE m.source_universal_product_id=up.id AND f.category_id IS NOT NULL AND up.category_id IS NULL;
+
+
+-- Repair legacy source rows assigned directly to a department, never to a parent category.
+UPDATE public.universal_products up
+SET category_id=public.rivocity_resolve_leaf_category(up.name,c.name),updated_at=now()
+FROM public.product_categories c
+WHERE c.id=up.category_id AND c.parent_id IS NULL
+  AND public.rivocity_resolve_leaf_category(up.name,c.name) IS NOT NULL;
+
+-- Repair missing source categories where product-name inference is sufficiently specific.
+UPDATE public.universal_products up
+SET category_id=public.rivocity_resolve_leaf_category(up.name,NULL),updated_at=now()
+WHERE up.category_id IS NULL
+  AND public.rivocity_resolve_leaf_category(up.name,NULL) IS NOT NULL;
 
 REVOKE ALL ON FUNCTION public.admin_import_universal_catalogue_batch(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_import_universal_catalogue_batch(jsonb) TO authenticated;
