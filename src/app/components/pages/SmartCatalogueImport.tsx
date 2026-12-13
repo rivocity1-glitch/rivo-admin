@@ -123,21 +123,34 @@ export default function SmartCatalogueImport() {
         if (!parsed) throw (lastError instanceof Error ? lastError : new Error("No worksheet contains a recognizable product-name column."));
         records = parsed;
       } else { records = recordsFromCsv(await file.text()); }
-      const [categoryRows,existing]=await Promise.all([
-        loadCategories(),
-        (async()=>{
-          const all:any[]=[];
+      // Only load existing products that could match this file. Fetching the
+      // entire master catalogue before every import becomes increasingly slow.
+      const uniqueValues=(values:string[])=>[...new Set(values.map(value=>value.trim()).filter(Boolean))];
+      const importBrands=uniqueValues(records.map(row=>row.brand));
+      const importCompanies=uniqueValues(records.map(row=>row.source_company));
+      const importBarcodes=uniqueValues(records.map(row=>row.barcode));
+      const fetchMatches=async(column:"brand"|"source_company"|"barcode",values:string[])=>{
+        const matches:any[]=[];
+        for(let valueOffset=0;valueOffset<values.length;valueOffset+=100){
+          const valueChunk=values.slice(valueOffset,valueOffset+100);
           for(let from=0;;from+=1000){
             const page=await supabase.from("universal_products")
               .select("id,name,brand,barcode,weight,pack_size,unit,product_variant,packaging_type,source_company,source_sku")
-              .order("created_at",{ascending:true}).range(from,from+999);
+              .in(column,valueChunk).range(from,from+999);
             if(page.error)throw page.error;
-            all.push(...(page.data||[]));
+            matches.push(...(page.data||[]));
             if((page.data||[]).length<1000)break;
           }
-          return all;
-        })()
+        }
+        return matches;
+      };
+      const [categoryRows,brandMatches,companyMatches,barcodeMatches]=await Promise.all([
+        loadCategories(),
+        fetchMatches("brand",importBrands),
+        fetchMatches("source_company",importCompanies),
+        fetchMatches("barcode",importBarcodes)
       ]);
+      const existing=[...new Map([...brandMatches,...companyMatches,...barcodeMatches].map(product=>[product.id,product])).values()];
       const normalizeCategory=(v:string)=>normalize(v);
       const categoryAliases: Record<string, string[]> = {
         "Grocery": ["groceries","food","food products","fmcg","staples","grocery and staples"],
@@ -302,7 +315,7 @@ export default function SmartCatalogueImport() {
       // Import in small committed transactions. The database performs identity
       // matching and family synchronization per row; sending an entire CSV in one
       // RPC can exceed the project's Postgres statement timeout.
-      const importChunkSize=5;
+      const importChunkSize=10;
       const totalChunks=Math.ceil(payload.length/importChunkSize);
       const combinedResults:{source_index:number;action:string;product_id?:string;name?:string;brand?:string|null;category_id?:string|null}[]=[];
       let createdCount=0,existingCount=0,reviewCount=0;
