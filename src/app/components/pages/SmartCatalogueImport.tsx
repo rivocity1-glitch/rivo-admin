@@ -4,6 +4,7 @@ import { supabase } from "../../../lib/supabase";
 import ProductCatalogue from "./ProductCatalogue";
 import ProductMatchingReview from "./ProductMatchingReview";
 import VendorCatalogueRequests from "./VendorCatalogueRequests";
+import MasterCatalogueReview from "./MasterCatalogueReview";
 
 type ProductRow = {
   key: string; id?: string; name: string; brand: string; category: string; category_id: string; source_company: string; source_sku: string; source_subcategory: string;
@@ -83,7 +84,7 @@ export default function SmartCatalogueImport() {
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
   const [categories,setCategories]=useState<Array<{id:string;name:string;label:string}>>([]);
-  const [catalogueView,setCatalogueView]=useState<"import"|"matching"|"requests"|"master">("import");
+  const [catalogueView,setCatalogueView]=useState<"import"|"matching"|"requests"|"master"|"review">("import");
 
   const loadCategories=async()=>{
     const [leafResult,parentResult]=await Promise.all([
@@ -391,20 +392,18 @@ export default function SmartCatalogueImport() {
           packaging_normalized:normalize(product.packaging_type||""),source:"csv_import"
         }];
       });
-      for(let offset=0;offset<aliasesToInsert.length;offset+=500){
-        const chunk=aliasesToInsert.slice(offset,offset+500);
+      let aliasConflictBatches=0;
+      for(let offset=0;offset<aliasesToInsert.length;offset+=100){
+        const chunk=aliasesToInsert.slice(offset,offset+100);
         setNotice(`Saving product aliases: ${Math.min(offset+chunk.length,aliasesToInsert.length)} of ${aliasesToInsert.length}…`);
         const {error:aliasInsertError}=await supabase.from("universal_product_aliases").insert(chunk);
-        if(aliasInsertError?.code==="23505"){
-          // A concurrent import may have inserted one of these aliases after the
-          // bulk read. Fall back per-row so one conflict cannot discard the batch.
-          for(const aliasRow of chunk){
-            const {error}=await supabase.from("universal_product_aliases").insert(aliasRow);
-            if(error&&error.code!=="23505")throw error;
-          }
+        if(aliasInsertError?.code==="23505" || (aliasInsertError as any)?.status===409){
+          // Avoid per-row retries that flood the console with 409s after products commit.
+          aliasConflictBatches++;
+          console.warn("Some catalogue aliases were skipped because an alias already exists:", chunk.length);
         }else if(aliasInsertError)throw aliasInsertError;
       }
-      setRows(insertedRows);setStage("images");setNotice(`Created ${result?.created||insertedRows.length} master products; ${result?.existing||0} matched existing products; ${result?.needs_review||0} need review. Add images to newly created products.`);
+      setRows(insertedRows);setStage("images");setNotice(`Created ${result?.created||insertedRows.length} master products; ${result?.existing||0} matched existing products; ${result?.needs_review||0} need review. ${aliasConflictBatches?aliasConflictBatches+" alias batch(es) skipped due to existing alias names.":""} Add images to newly created products.`);
     }catch(e:any){setError(e?.message||"Product import failed.");}
     finally{setBusy(false);}
   };
@@ -447,8 +446,8 @@ export default function SmartCatalogueImport() {
       <div><p className="text-xs font-bold uppercase tracking-widest text-emerald-700">RivoCity Admin</p><h1 className="mt-1 text-2xl font-bold text-slate-900">{catalogueView==="import"?"Smart Product Import":catalogueView==="matching"?"Product Matching Review":catalogueView==="requests"?"Vendor Catalogue Requests":"Master Product Catalogue"}</h1><p className="mt-1 text-sm text-slate-500">{catalogueView==="import"?"Import products from CSV or Excel, then add shared images. Aliases are generated automatically.":catalogueView==="matching"?"Review unlinked vendor listings and connect them to the correct shared master products.":catalogueView==="requests"?"Review unmatched products submitted by vendors before they enter the shared catalogue.":"Search, edit and maintain existing shared products and their images."}</p></div>
       {stage!=="upload"&&<button onClick={()=>{setRows([]);setStage("upload");setError("");setNotice("");}} className="rounded-lg border px-3 py-2 text-sm flex items-center gap-2"><ArrowLeft size={15}/> New CSV</button>}
     </div>
-    <div className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-white p-1 text-sm"><button onClick={()=>setCatalogueView("import")} className={`rounded-md px-4 py-2 font-semibold ${catalogueView==="import"?"bg-emerald-600 text-white":"text-slate-600 hover:bg-slate-50"}`}>Import products</button><button onClick={()=>setCatalogueView("matching")} className={`rounded-md px-4 py-2 font-semibold ${catalogueView==="matching"?"bg-emerald-600 text-white":"text-slate-600 hover:bg-slate-50"}`}>Matching review</button><button onClick={()=>setCatalogueView("requests")} className={`rounded-md px-4 py-2 font-semibold ${catalogueView==="requests"?"bg-emerald-600 text-white":"text-slate-600 hover:bg-slate-50"}`}>Vendor requests</button><button onClick={()=>setCatalogueView("master")} className={`rounded-md px-4 py-2 font-semibold ${catalogueView==="master"?"bg-emerald-600 text-white":"text-slate-600 hover:bg-slate-50"}`}>Master products</button></div>
-    {catalogueView==="master"?<ProductCatalogue/>:catalogueView==="matching"?<ProductMatchingReview/>:catalogueView==="requests"?<VendorCatalogueRequests/>:<>
+    <div className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-white p-1 text-sm"><button onClick={()=>setCatalogueView("import")} className={`rounded-md px-4 py-2 font-semibold ${catalogueView==="import"?"bg-emerald-600 text-white":"text-slate-600 hover:bg-slate-50"}`}>Import products</button><button onClick={()=>setCatalogueView("matching")} className={`rounded-md px-4 py-2 font-semibold ${catalogueView==="matching"?"bg-emerald-600 text-white":"text-slate-600 hover:bg-slate-50"}`}>Matching review</button><button onClick={()=>setCatalogueView("requests")} className={`rounded-md px-4 py-2 font-semibold ${catalogueView==="requests"?"bg-emerald-600 text-white":"text-slate-600 hover:bg-slate-50"}`}>Vendor requests</button><button onClick={()=>setCatalogueView("master")} className={`rounded-md px-4 py-2 font-semibold ${catalogueView==="master"?"bg-emerald-600 text-white":"text-slate-600 hover:bg-slate-50"}`}>Master products</button><button onClick={()=>setCatalogueView("review")} className={`rounded-md px-4 py-2 font-semibold ${catalogueView==="review"?"bg-emerald-600 text-white":"text-slate-600 hover:bg-slate-50"}`}>Catalogue review</button></div>
+    {catalogueView==="review"?<MasterCatalogueReview/>:catalogueView==="master"?<ProductCatalogue/>:catalogueView==="matching"?<ProductMatchingReview/>:catalogueView==="requests"?<VendorCatalogueRequests/>:<>
     {error&&<div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
     {notice&&<div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
     {busy&&<div className="rounded-xl border border-emerald-200 bg-white p-4 space-y-2"><div className="flex items-center gap-3 text-sm text-slate-700"><Loader2 className="animate-spin text-emerald-600 shrink-0"/><span className="font-semibold">Processing catalogue</span></div><div className="flex flex-wrap items-center gap-2 text-xs text-slate-600"><span className="font-semibold text-slate-500">FILE:</span><span className="rounded-md bg-slate-100 px-2 py-1 font-mono break-all">{fileName||"Reading selected file…"}</span></div></div>}
