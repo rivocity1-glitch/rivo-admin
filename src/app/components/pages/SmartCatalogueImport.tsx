@@ -319,14 +319,24 @@ export default function SmartCatalogueImport() {
       }
       const result={created:createdCount,existing:existingCount,needs_review:reviewCount,results:combinedResults};
       const created=(result.results||[]).filter(item=>item.action==="created"&&item.product_id);
-      for (const item of created) {
+      // Apply MRP updates with bounded concurrency. Sequential per-row updates
+      // made large imports appear frozen after the product RPC batches completed.
+      const mrpUpdates=created.flatMap(item=>{
         const source=selected[item.source_index];
         const rawMrp=String(source?.mrp||"").replace(/[₹,\\s]/g,"");
         const mrp=Number(rawMrp);
-        if (rawMrp && Number.isFinite(mrp) && mrp > 0) {
-          const {error:mrpError}=await supabase.from("universal_products").update({mrp}).eq("id",item.product_id);
-          if(mrpError)throw mrpError;
-        }
+        return rawMrp && Number.isFinite(mrp) && mrp>0 && item.product_id ? [{id:item.product_id,mrp}] : [];
+      });
+      const mrpChunkSize=30;
+      for(let offset=0;offset<mrpUpdates.length;offset+=mrpChunkSize){
+        const chunk=mrpUpdates.slice(offset,offset+mrpChunkSize);
+        setNotice(`Saving MRP values: ${Math.min(offset+chunk.length,mrpUpdates.length)} of ${mrpUpdates.length}…`);
+        const outcomes=await Promise.all(chunk.map(async update=>{
+          const {error}=await supabase.from("universal_products").update({mrp:update.mrp}).eq("id",update.id);
+          return error;
+        }));
+        const failed=outcomes.find(Boolean);
+        if(failed)throw new Error(`MRP update failed after ${offset} of ${mrpUpdates.length} updates: ${failed.message}`);
       }
       const insertedRows=created.flatMap(item=>{
         const source=selected[item.source_index];
@@ -339,22 +349,37 @@ export default function SmartCatalogueImport() {
         return;
       }
 
-      for (const product of insertedRows) {
-        const alias = String(product.name || "").trim();
-        // A repeated canonical name across different SKUs (for example pouch/bottle/jar) is not a safe name-only alias.
-        if (insertedRows.filter(other=>normalize(other.name)===normalize(product.name)).length>1) continue;
-        if (!alias) continue;
-        const { data: matches, error: aliasReadError } = await supabase.from("universal_product_aliases").select("universal_product_id").ilike("alias", alias).limit(1);
-        if (aliasReadError) throw aliasReadError;
-        if (!matches?.length) {
-          const clean = normalize(alias);
-          const { error: aliasInsertError } = await supabase.from("universal_product_aliases").insert({
-            universal_product_id: product.id, alias, alias_name: alias, normalized_alias: clean,
-            brand_normalized: normalize(product.brand || ""), pack_normalized: normalize(product.pack_size || product.weight || ""),
-            unit_normalized: normalize(product.unit || ""), variant_normalized: normalize(product.product_variant || ""), packaging_normalized: normalize(product.packaging_type || ""), source: "csv_import"
-          });
-          if (aliasInsertError && aliasInsertError.code !== "23505") throw aliasInsertError;
-        }
+      // Resolve aliases in bulk instead of issuing one read and one insert per
+      // product. Keep the original safety rule for repeated names across variants.
+      const aliasCandidates=insertedRows.filter(product=>{
+        const alias=String(product.name||"").trim();
+        return !!alias && insertedRows.filter(other=>normalize(other.name)===normalize(product.name)).length===1;
+      });
+      const normalizedAliases=[...new Set(aliasCandidates.map(product=>normalize(String(product.name||""))))];
+      const existingAliasNames=new Set<string>();
+      for(let offset=0;offset<normalizedAliases.length;offset+=500){
+        const chunk=normalizedAliases.slice(offset,offset+500);
+        const {data,error:aliasReadError}=await supabase.from("universal_product_aliases").select("normalized_alias").in("normalized_alias",chunk);
+        if(aliasReadError)throw aliasReadError;
+        for(const row of data||[])if(row.normalized_alias)existingAliasNames.add(String(row.normalized_alias));
+      }
+      const aliasesToInsert=aliasCandidates.flatMap(product=>{
+        const alias=String(product.name||"").trim();
+        const clean=normalize(alias);
+        if(existingAliasNames.has(clean))return [];
+        existingAliasNames.add(clean);
+        return [{
+          universal_product_id:product.id,alias,alias_name:alias,normalized_alias:clean,
+          brand_normalized:normalize(product.brand||""),pack_normalized:normalize(product.pack_size||product.weight||""),
+          unit_normalized:normalize(product.unit||""),variant_normalized:normalize(product.product_variant||""),
+          packaging_normalized:normalize(product.packaging_type||""),source:"csv_import"
+        }];
+      });
+      for(let offset=0;offset<aliasesToInsert.length;offset+=500){
+        const chunk=aliasesToInsert.slice(offset,offset+500);
+        setNotice(`Saving product aliases: ${Math.min(offset+chunk.length,aliasesToInsert.length)} of ${aliasesToInsert.length}…`);
+        const {error:aliasInsertError}=await supabase.from("universal_product_aliases").insert(chunk);
+        if(aliasInsertError&&aliasInsertError.code!=="23505")throw aliasInsertError;
       }
       setRows(insertedRows);setStage("images");setNotice(`Created ${result?.created||insertedRows.length} master products; ${result?.existing||0} matched existing products; ${result?.needs_review||0} need review. Add images to newly created products.`);
     }catch(e:any){setError(e?.message||"Product import failed.");}
