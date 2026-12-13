@@ -103,7 +103,7 @@ export default function SmartCatalogueImport() {
   };
   const handleFile=async(file?:File)=>{
     if(!file)return;
-    setError("");setNotice("");
+    setError("");setNotice("");setFileName(file.name);
     if(!/\.(csv|xlsx|xls)$/i.test(file.name)){setError("Please select a CSV or Excel file.");return;}
     setBusy(true);
     try{
@@ -435,7 +435,7 @@ export default function SmartCatalogueImport() {
     {catalogueView==="master"?<ProductCatalogue/>:catalogueView==="matching"?<ProductMatchingReview/>:catalogueView==="requests"?<VendorCatalogueRequests/>:<>
     {error&&<div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
     {notice&&<div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
-    {busy&&<div className="rounded-xl border bg-white p-5 flex items-center gap-3 text-sm text-slate-600"><Loader2 className="animate-spin text-emerald-600"/> Processing CSV catalogue…</div>}
+    {busy&&<div className="rounded-xl border border-emerald-200 bg-white p-4 space-y-2"><div className="flex items-center gap-3 text-sm text-slate-700"><Loader2 className="animate-spin text-emerald-600 shrink-0"/><span className="font-semibold">Processing catalogue</span></div><div className="flex flex-wrap items-center gap-2 text-xs text-slate-600"><span className="font-semibold text-slate-500">FILE:</span><span className="rounded-md bg-slate-100 px-2 py-1 font-mono break-all">{fileName||"Reading selected file…"}</span></div></div>}
     {stage==="upload"&&!busy&&<div className="max-w-3xl mx-auto pt-8">
       <div onDragEnter={e=>{e.preventDefault();setDrag(true);}} onDragOver={e=>{e.preventDefault();setDrag(true);}} onDragLeave={e=>{e.preventDefault();setDrag(false);}} onDrop={e=>{e.preventDefault();setDrag(false);void handleFile(e.dataTransfer.files?.[0]);}} onClick={()=>inputRef.current?.click()} className={`min-h-[280px] rounded-2xl border-2 border-dashed p-10 flex flex-col items-center justify-center gap-4 cursor-pointer transition-colors ${drag?"border-emerald-500 bg-emerald-50":"border-slate-300 bg-white hover:border-emerald-400"}`}>
         {input}<Upload size={38} className="text-slate-400"/><div className="text-center"><p className="text-base font-semibold text-slate-800">Drag and drop your wholesaler CSV or Excel file here, or click to browse</p><p className="mt-2 text-sm text-slate-500">CSV / XLSX / XLS · Product name, brand, category, barcode, pack size and manufacturer</p></div><button type="button" className="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white">Choose CSV / Excel file</button>
