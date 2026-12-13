@@ -120,6 +120,27 @@ export default function MasterCatalogueReview(){
     const setField=(key:string,value:any)=>setImportEdits(v=>({...v,[item.id]:{...(v[item.id]||{}),[key]:value}}));
     return <div key={item.id} className="space-y-3 py-4">
      <div><p className="font-semibold text-sm">{item.product_name}</p><p className="text-xs text-slate-500">{item.brand||"Brand missing"} · {item.source_company||"Company missing"} · SKU {item.source_sku||"—"}</p><p className="mt-1 text-xs text-amber-800">{item.reason}</p><p className="text-[11px] text-slate-400">{item.source_file||"CSV"} · Row {item.source_row_number||"—"}</p></div>
+     {(conflictMatches[item.id]||[]).length>0&&<div className="rounded-lg border border-amber-300 bg-amber-50 p-3 space-y-2">
+      <p className="text-sm font-semibold text-amber-950">Same SKU/barcode found in Rivo</p>
+      {(conflictMatches[item.id]||[]).map((match:any)=><label key={match.id} className="flex cursor-pointer items-start gap-2 rounded border bg-white p-2 text-xs">
+       <input type="radio" name={`match-${item.id}`} checked={selectedMatches[item.id]===match.id} onChange={()=>setSelectedMatches(v=>({...v,[item.id]:match.id}))}/>
+       <span><strong>{match.name}</strong><br/>{match.brand||"No brand"} · {match.pack_size||match.weight||"Pack missing"} {match.unit||""}<br/>Company SKU: {match.source_sku||"—"} · Barcode: {match.barcode||"—"}</span>
+      </label>)}
+      <button disabled={busyId===item.id||!selectedMatches[item.id]} onClick={async()=>{
+       setBusyId(item.id);setError("");setNotice("");
+       try{
+        await keepAsAlias(item,draft);
+        const {error:queueError}=await supabase.from("catalogue_import_review_queue").update({payload:draft,review_status:"resolved",reviewed_at:new Date().toISOString()}).eq("id",item.id);
+        if(queueError)throw queueError;
+        setImportRows(v=>v.filter(x=>x.id!==item.id));
+        setNotice("Saved the CSV product name as an alias. Existing master SKU and barcode were left unchanged.");
+       }catch(e:any){setError(e?.message||"Could not save this product alias.");}
+       finally{setBusyId(null);}
+      }} className="rounded-lg bg-amber-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">Use Existing Product + Save Alias</button>
+      <p className="text-[11px] text-amber-900">This keeps one master product. The CSV SKU and barcode are not added or changed.</p>
+     </div>}
+     {conflictLoading===item.id&&<p className="text-xs text-slate-500">Checking existing products…</p>}
+     {conflictMatches[item.id]&&conflictMatches[item.id].length===0&&<p className="text-xs text-slate-500">No matching master product found automatically.</p>}
      <details className="rounded-lg border border-slate-200 bg-slate-50 p-3">
       <summary className="cursor-pointer text-sm font-semibold text-slate-700">Edit product details (optional)</summary>
       <div className="mt-3">
