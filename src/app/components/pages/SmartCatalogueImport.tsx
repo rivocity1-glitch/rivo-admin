@@ -262,9 +262,17 @@ export default function SmartCatalogueImport() {
         const {data,error}=await supabase.from("universal_products").insert(payload.slice(i,i+100)).select("id,source_catalogue_id,name,brand,parent_company,source_company,source_sku,source_subcategory,mrp,category_id,barcode,manufacturer,weight,pack_size,product_variant,packaging_type,unit,description,image_url");
         if(error)throw error;inserted.push(...(data||[]));
       }
+      const sameImportedIdentity=(a:any,b:any)=>{
+        return normalize(a.name||"")===normalize(b.name||"")
+          &&normalize(a.brand||"")===normalize(b.brand||"")
+          &&normalize(a.pack_size||a.weight||"")===normalize(b.pack_size||b.weight||"")
+          &&normalize(a.unit||"")===normalize(b.unit||"")
+          &&normalize(a.product_variant||"")===normalize(b.product_variant||"")
+          &&normalize(a.packaging_type||"")===normalize(b.packaging_type||"");
+      };
       const insertedRows=inserted.map((p:any)=>{
-        const source=selected.find(r=>sameIdentity(r,p)&&normalize(r.source_company||"")===normalize(p.source_company||"")&&normalize(r.source_sku||"")===normalize(p.source_sku||""))
-          ||selected.find(r=>sameIdentity(r,p));
+        const source=selected.find(r=>sameImportedIdentity(r,p)&&normalize(r.source_company||"")===normalize(p.source_company||"")&&normalize(r.source_sku||"")===normalize(p.source_sku||""))
+          ||selected.find(r=>sameImportedIdentity(r,p));
         return { ...source!,id:p.id,name:p.name||source!.name,brand:p.brand||"",category_id:p.category_id||"",mrp:p.mrp==null?(source!.mrp||""):String(p.mrp),imageUrl:source!.imageUrl||p.image_url||"",imageQuery:[p.name||source!.name,source!.brand,source!.pack_size||source!.weight,source!.product_variant,source!.packaging_type,"product packaging"].filter(Boolean).join(" "), imageResults:[],imageMessage:"",searching:false,savingImage:false, };
       });
       for (const product of insertedRows) {
