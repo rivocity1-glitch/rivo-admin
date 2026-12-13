@@ -32,6 +32,7 @@ export default function ProductCatalogue() {
   const editingIdRef = useRef<string|null>(null);
   const [modalOpen,setModalOpen] = useState(false);
   const [form,setForm] = useState<Form>({...emptyForm});
+  const [categorySearch,setCategorySearch] = useState("");
   const [saving,setSaving] = useState(false);
   const [page,setPage] = useState(0);
   const [total,setTotal] = useState(0);
@@ -69,12 +70,12 @@ export default function ProductCatalogue() {
 
   const startEdit = (product:MasterProduct) => {
     editingIdRef.current=product.id;
-    setEditing(product); setModalOpen(true); setForm({...emptyForm,...product});
+    setEditing(product); setModalOpen(true); setForm({...emptyForm,...product}); setCategorySearch("");
     setError(""); setNotice("");
   };
   const startNew = () => {
     editingIdRef.current=null; setEditing(null); setModalOpen(true);
-    setForm({...emptyForm}); setError(""); setNotice("");
+    setForm({...emptyForm}); setCategorySearch(""); setError(""); setNotice("");
   };
   const closeModal = () => { if(saving)return; setModalOpen(false); editingIdRef.current=null; setEditing(null); setForm({...emptyForm}); setError(""); };
   const setField = (key:keyof Form,value:string) => setForm(current=>({...current,[key]:value}));
@@ -205,6 +206,11 @@ export default function ProductCatalogue() {
 
   const imageSearch = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent([form.name,form.brand,form.pack_size,form.product_variant,form.packaging_type,"product packaging"].filter(Boolean).join(" "))}`;
   const categoryName=(id:string|null)=>categories.find(c=>c.id===id)?.name||"—";
+  const filteredEditCategories = categories.filter(category => {
+    const parentName = categories.find(parent => parent.id === category.parent_id)?.name || "";
+    const search = categorySearch.trim().toLowerCase();
+    return !search || category.name.toLowerCase().includes(search) || parentName.toLowerCase().includes(search);
+  });
 
   return <div className="space-y-5">
     <div className="inline-flex flex-wrap gap-1 rounded-lg border border-slate-200 bg-white p-1 text-sm">
@@ -241,7 +247,7 @@ export default function ProductCatalogue() {
       <div className="flex items-center justify-between border-b p-5"><div><h2 className="text-lg font-bold">{editingIdRef.current?"Edit master product":"Add master product"}</h2><p className="text-xs text-slate-500">Changes apply to the shared catalogue, not vendor-owned image overrides.</p></div><button onClick={closeModal} className="rounded-lg p-2 hover:bg-slate-100" aria-label="Close product editor"><X size={18}/></button></div>
       <div className="grid gap-4 p-5 sm:grid-cols-2">
         {([[ "name","Product name"],["brand","Brand"],["pack_size","Pack size"],["packaging_type","Packaging type"],["product_variant","Product variant"],["unit","Unit"],["weight","Weight"],["barcode","Barcode"],["manufacturer","Manufacturer"]] as [keyof Form,string][]).map(([key,label])=><label key={key} className="space-y-1 text-xs font-semibold text-slate-600">{label}<input value={String(form[key]||"")} onChange={e=>setField(key,e.target.value)} className={inputClass}/></label>)}
-        <label className="space-y-1 text-xs font-semibold text-slate-600">Category<select value={form.category_id||""} onChange={e=>setField("category_id",e.target.value)} className={inputClass}><option value="">Uncategorised</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <div className="space-y-1 text-xs font-semibold text-slate-600"><label htmlFor="master-product-category-search">Search category</label><input id="master-product-category-search" type="search" value={categorySearch} onChange={e=>setCategorySearch(e.target.value)} placeholder="Type category or department name…" className={inputClass}/><label htmlFor="master-product-category-select" className="block pt-1">Category</label><select id="master-product-category-select" value={form.category_id||""} onChange={e=>setField("category_id",e.target.value)} className={inputClass}><option value="">Select a category</option>{form.category_id&&!filteredEditCategories.some(c=>c.id===form.category_id)&&categories.some(c=>c.id===form.category_id)&&<option value={form.category_id}>{categoryName(form.category_id)} (currently selected)</option>}{filteredEditCategories.map(c=>{const parent=categories.find(p=>p.id===c.parent_id);return <option key={c.id} value={c.id}>{parent?`${parent.name} → `:""}{c.name}</option>;})}</select><p className="text-[11px] font-normal text-slate-500">{filteredEditCategories.length} matching categories. Search filters the list; select the category from the dropdown.</p></div>
         <label className="space-y-1 text-xs font-semibold text-slate-600">Status<select value={form.status||"active"} onChange={e=>setField("status",e.target.value)} className={inputClass}><option value="active">Active</option><option value="inactive">Inactive</option></select></label>
         <label className="space-y-1 text-xs font-semibold text-slate-600 sm:col-span-2">Description<textarea value={form.description||""} onChange={e=>setField("description",e.target.value)} className={inputClass} rows={2}/></label>
         <div className="space-y-2 sm:col-span-2"><label className="block text-xs font-semibold text-slate-700">Shared product image URL</label><a href={imageSearch} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700"><Search size={14}/> Search Google Images <ExternalLink size={12}/></a><input value={form.image_url||""} onChange={e=>setField("image_url",e.target.value)} placeholder="Paste direct image address here (https://…)" className={inputClass}/>{form.image_url&&<img src={form.image_url} alt="Product preview" className="h-28 w-28 rounded-lg border bg-white object-contain"/>}<p className="text-[11px] text-slate-500">Saving updates the shared master image only.</p></div>
