@@ -103,7 +103,7 @@ export default function SmartCatalogueImport() {
   };
   const handleFile=async(file?:File)=>{
     if(!file)return;
-    setError("");setNotice("");
+    setError("");setNotice("");setFileName(file.name);
     if(!/\.(csv|xlsx|xls)$/i.test(file.name)){setError("Please select a CSV or Excel file.");return;}
     setBusy(true);
     try{
@@ -319,14 +319,24 @@ export default function SmartCatalogueImport() {
       }
       const result={created:createdCount,existing:existingCount,needs_review:reviewCount,results:combinedResults};
       const created=(result.results||[]).filter(item=>item.action==="created"&&item.product_id);
-      for (const item of created) {
+      // Apply MRP updates with bounded concurrency. Sequential per-row updates
+      // made large imports appear frozen after the product RPC batches completed.
+      const mrpUpdates=created.flatMap(item=>{
         const source=selected[item.source_index];
         const rawMrp=String(source?.mrp||"").replace(/[₹,\\s]/g,"");
         const mrp=Number(rawMrp);
-        if (rawMrp && Number.isFinite(mrp) && mrp > 0) {
-          const {error:mrpError}=await supabase.from("universal_products").update({mrp}).eq("id",item.product_id);
-          if(mrpError)throw mrpError;
-        }
+        return rawMrp && Number.isFinite(mrp) && mrp>0 && item.product_id ? [{id:item.product_id,mrp}] : [];
+      });
+      const mrpChunkSize=30;
+      for(let offset=0;offset<mrpUpdates.length;offset+=mrpChunkSize){
+        const chunk=mrpUpdates.slice(offset,offset+mrpChunkSize);
+        setNotice(`Saving MRP values: ${Math.min(offset+chunk.length,mrpUpdates.length)} of ${mrpUpdates.length}…`);
+        const outcomes=await Promise.all(chunk.map(async update=>{
+          const {error}=await supabase.from("universal_products").update({mrp:update.mrp}).eq("id",update.id);
+          return error;
+        }));
+        const failed=outcomes.find(Boolean);
+        if(failed)throw new Error(`MRP update failed after ${offset} of ${mrpUpdates.length} updates: ${failed.message}`);
       }
       const insertedRows=created.flatMap(item=>{
         const source=selected[item.source_index];
@@ -339,22 +349,44 @@ export default function SmartCatalogueImport() {
         return;
       }
 
-      for (const product of insertedRows) {
-        const alias = String(product.name || "").trim();
-        // A repeated canonical name across different SKUs (for example pouch/bottle/jar) is not a safe name-only alias.
-        if (insertedRows.filter(other=>normalize(other.name)===normalize(product.name)).length>1) continue;
-        if (!alias) continue;
-        const { data: matches, error: aliasReadError } = await supabase.from("universal_product_aliases").select("universal_product_id").ilike("alias", alias).limit(1);
-        if (aliasReadError) throw aliasReadError;
-        if (!matches?.length) {
-          const clean = normalize(alias);
-          const { error: aliasInsertError } = await supabase.from("universal_product_aliases").insert({
-            universal_product_id: product.id, alias, alias_name: alias, normalized_alias: clean,
-            brand_normalized: normalize(product.brand || ""), pack_normalized: normalize(product.pack_size || product.weight || ""),
-            unit_normalized: normalize(product.unit || ""), variant_normalized: normalize(product.product_variant || ""), packaging_normalized: normalize(product.packaging_type || ""), source: "csv_import"
-          });
-          if (aliasInsertError && aliasInsertError.code !== "23505") throw aliasInsertError;
-        }
+      // Resolve aliases in bulk instead of issuing one read and one insert per
+      // product. Keep the original safety rule for repeated names across variants.
+      const aliasCandidates=insertedRows.filter(product=>{
+        const alias=String(product.name||"").trim();
+        return !!alias && insertedRows.filter(other=>normalize(other.name)===normalize(product.name)).length===1;
+      });
+      const normalizedAliases=[...new Set(aliasCandidates.map(product=>normalize(String(product.name||""))))];
+      const existingAliasNames=new Set<string>();
+      for(let offset=0;offset<normalizedAliases.length;offset+=500){
+        const chunk=normalizedAliases.slice(offset,offset+500);
+        const {data,error:aliasReadError}=await supabase.from("universal_product_aliases").select("normalized_alias").in("normalized_alias",chunk);
+        if(aliasReadError)throw aliasReadError;
+        for(const row of data||[])if(row.normalized_alias)existingAliasNames.add(String(row.normalized_alias));
+      }
+      const aliasesToInsert=aliasCandidates.flatMap(product=>{
+        const alias=String(product.name||"").trim();
+        const clean=normalize(alias);
+        if(existingAliasNames.has(clean))return [];
+        existingAliasNames.add(clean);
+        return [{
+          universal_product_id:product.id,alias,alias_name:alias,normalized_alias:clean,
+          brand_normalized:normalize(product.brand||""),pack_normalized:normalize(product.pack_size||product.weight||""),
+          unit_normalized:normalize(product.unit||""),variant_normalized:normalize(product.product_variant||""),
+          packaging_normalized:normalize(product.packaging_type||""),source:"csv_import"
+        }];
+      });
+      for(let offset=0;offset<aliasesToInsert.length;offset+=500){
+        const chunk=aliasesToInsert.slice(offset,offset+500);
+        setNotice(`Saving product aliases: ${Math.min(offset+chunk.length,aliasesToInsert.length)} of ${aliasesToInsert.length}…`);
+        const {error:aliasInsertError}=await supabase.from("universal_product_aliases").insert(chunk);
+        if(aliasInsertError?.code==="23505"){
+          // A concurrent import may have inserted one of these aliases after the
+          // bulk read. Fall back per-row so one conflict cannot discard the batch.
+          for(const aliasRow of chunk){
+            const {error}=await supabase.from("universal_product_aliases").insert(aliasRow);
+            if(error&&error.code!=="23505")throw error;
+          }
+        }else if(aliasInsertError)throw aliasInsertError;
       }
       setRows(insertedRows);setStage("images");setNotice(`Created ${result?.created||insertedRows.length} master products; ${result?.existing||0} matched existing products; ${result?.needs_review||0} need review. Add images to newly created products.`);
     }catch(e:any){setError(e?.message||"Product import failed.");}
@@ -403,7 +435,8 @@ export default function SmartCatalogueImport() {
     {catalogueView==="master"?<ProductCatalogue/>:catalogueView==="matching"?<ProductMatchingReview/>:catalogueView==="requests"?<VendorCatalogueRequests/>:<>
     {error&&<div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
     {notice&&<div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
-    {busy&&<div className="rounded-xl border bg-white p-5 flex items-center gap-3 text-sm text-slate-600"><Loader2 className="animate-spin text-emerald-600"/> Processing CSV catalogue…</div>}
+    {busy&&<div className="rounded-xl border border-emerald-200 bg-white p-4 space-y-2"><div className="flex items-center gap-3 text-sm text-slate-700"><Loader2 className="animate-spin text-emerald-600 shrink-0"/><span className="font-semibold">Processing catalogue</span></div><div className="flex flex-wrap items-center gap-2 text-xs text-slate-600"><span className="font-semibold text-slate-500">FILE:</span><span className="rounded-md bg-slate-100 px-2 py-1 font-mono break-all">{fileName||"Reading selected file…"}</span></div></div>}
+    {!busy&&fileName&&stage!=="upload"&&<div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600"><span className="mr-2 font-semibold text-slate-500">CURRENT FILE</span><span className="font-mono break-all">{fileName}</span></div>}
     {stage==="upload"&&!busy&&<div className="max-w-3xl mx-auto pt-8">
       <div onDragEnter={e=>{e.preventDefault();setDrag(true);}} onDragOver={e=>{e.preventDefault();setDrag(true);}} onDragLeave={e=>{e.preventDefault();setDrag(false);}} onDrop={e=>{e.preventDefault();setDrag(false);void handleFile(e.dataTransfer.files?.[0]);}} onClick={()=>inputRef.current?.click()} className={`min-h-[280px] rounded-2xl border-2 border-dashed p-10 flex flex-col items-center justify-center gap-4 cursor-pointer transition-colors ${drag?"border-emerald-500 bg-emerald-50":"border-slate-300 bg-white hover:border-emerald-400"}`}>
         {input}<Upload size={38} className="text-slate-400"/><div className="text-center"><p className="text-base font-semibold text-slate-800">Drag and drop your wholesaler CSV or Excel file here, or click to browse</p><p className="mt-2 text-sm text-slate-500">CSV / XLSX / XLS · Product name, brand, category, barcode, pack size and manufacturer</p></div><button type="button" className="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white">Choose CSV / Excel file</button>
