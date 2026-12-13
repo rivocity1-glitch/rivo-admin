@@ -370,8 +370,11 @@ export default function SmartCatalogueImport() {
       });
       const normalizedAliases=[...new Set(aliasCandidates.map(product=>normalize(String(product.name||""))))];
       const existingAliasNames=new Set<string>();
-      for(let offset=0;offset<normalizedAliases.length;offset+=500){
-        const chunk=normalizedAliases.slice(offset,offset+500);
+      // This is a GET request with aliases encoded in the URL. Keep the
+      // lookup chunks small: long product names can exceed URL/request limits.
+      const aliasLookupChunkSize=20;
+      for(let offset=0;offset<normalizedAliases.length;offset+=aliasLookupChunkSize){
+        const chunk=normalizedAliases.slice(offset,offset+aliasLookupChunkSize);
         const {data,error:aliasReadError}=await supabase.from("universal_product_aliases").select("normalized_alias").in("normalized_alias",chunk);
         if(aliasReadError)throw aliasReadError;
         for(const row of data||[])if(row.normalized_alias)existingAliasNames.add(String(row.normalized_alias));
