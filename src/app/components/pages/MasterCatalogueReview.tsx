@@ -74,8 +74,21 @@ export default function MasterCatalogueReview(){
     supabase.from("catalogue_import_review_queue").select("id,product_name,brand,source_company,source_sku,source_file,source_row_number,reason,payload,review_status,created_at").eq("review_status","pending").order("created_at",{ascending:false}).range(0,PAGE_SIZE-1)
    ]);
    if(products.error)throw products.error;if(leaves.error)throw leaves.error;if(top.error)throw top.error;if(imports.error)throw imports.error;
-   setRows((products.data||[]) as ReviewProduct[]);setImportRows((imports.data||[]) as ImportReviewRow[]);setCategories((leaves.data||[]) as Category[]);
+   const pendingImports=(imports.data||[]) as ImportReviewRow[];
+   setRows((products.data||[]) as ReviewProduct[]);setImportRows(pendingImports);setCategories((leaves.data||[]) as Category[]);
    setParents(Object.fromEntries((top.data||[]).map((x:any)=>[x.id,x.name])));
+   const conflictResults=await Promise.all(pendingImports.filter(item=>/sku|barcode/i.test(item.reason||"")).map(async item=>{
+    const payload=item.payload||{};
+    let request=supabase.from("universal_products").select("id,name,brand,source_company,source_sku,barcode,pack_size,weight,unit,product_variant,packaging_type");
+    if(/sku/i.test(item.reason)&&item.source_sku)request=request.eq("source_company",item.source_company||"").eq("source_sku",item.source_sku);
+    else if(payload.barcode)request=request.eq("barcode",payload.barcode);
+    else return [item.id,[]] as const;
+    const {data,error}=await request.limit(10);
+    if(error){console.error("Catalogue conflict lookup failed",item.id,error);return [item.id,[]] as const;}
+    return [item.id,data||[]] as const;
+   }));
+   setConflictMatches(Object.fromEntries(conflictResults));
+   setSelectedMatches(Object.fromEntries(conflictResults.filter(([,matches])=>matches.length===1).map(([id,matches])=>[id,matches[0].id])));
   }catch(e:any){setError(e?.message||"Could not load master catalogue review queue.");}
   finally{setLoading(false);}
  },[]);
