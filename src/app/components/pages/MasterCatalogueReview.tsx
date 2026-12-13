@@ -36,6 +36,34 @@ export default function MasterCatalogueReview(){
  const [error,setError]=useState("");
  const [categoryEdits,setCategoryEdits]=useState<Record<string,string>>({});
  const [importEdits,setImportEdits]=useState<Record<string,any>>({});
+ const [conflictMatches,setConflictMatches]=useState<Record<string,any[]>>({});
+ const [selectedMatches,setSelectedMatches]=useState<Record<string,string>>({});
+ const [conflictLoading,setConflictLoading]=useState<string|null>(null);
+ async function findConflict(item:ImportReviewRow,draft:any){
+  setConflictLoading(item.id);setError("");
+  try{
+   const isSku=String(item.reason).toLowerCase().includes("sku");
+   let request=supabase.from("universal_products").select("id,name,brand,source_company,source_sku,barcode,pack_size,weight,unit,product_variant,packaging_type");
+   if(isSku&&item.source_sku)request=request.eq("source_company",item.source_company||"").eq("source_sku",item.source_sku);
+   else if(draft.barcode)request=request.eq("barcode",draft.barcode);
+   else throw new Error("Source SKU or barcode is missing.");
+   const {data,error}=await request.limit(10);if(error)throw error;
+   setConflictMatches(v=>({...v,[item.id]:data||[]}));
+   if(data&&data.length===1)setSelectedMatches(v=>({...v,[item.id]:data[0].id}));
+   if(!data||!data.length)setError("No existing master product found. Verify the source value.");
+  }catch(e:any){setError(e?.message||"Could not find the conflicting product.");}finally{setConflictLoading(null);}
+ }
+ async function keepAsAlias(item:ImportReviewRow,draft:any){
+  const targetId=selectedMatches[item.id];if(!targetId)throw new Error("Select the existing master product first.");
+  const alias=String(draft.name||"").trim();if(!alias)throw new Error("Alternate product name is required.");
+  const normalizeAlias=(v:string)=>v.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+  const normalized=normalizeAlias(alias);
+  const {data:found,error:readError}=await supabase.from("universal_product_aliases").select("universal_product_id,alias").eq("alias",alias).limit(5);
+  if(readError)throw readError;
+  if(found&&found.length){if(found.some(x=>x.universal_product_id===targetId))return;throw new Error("This alias already belongs to another master product.");}
+  const {error}=await supabase.from("universal_product_aliases").insert({universal_product_id:targetId,alias,alias_name:alias,normalized_alias:normalized,brand_normalized:normalizeAlias(String(draft.brand||item.brand||"")),pack_normalized:normalizeAlias(String(draft.pack_size||draft.weight||"")),unit_normalized:normalizeAlias(String(draft.unit||"")),variant_normalized:normalizeAlias(String(draft.product_variant||"")),packaging_normalized:normalizeAlias(String(draft.packaging_type||"")),source:"csv_import_review"});
+  if(error)throw error;
+ }
  const load=useCallback(async()=>{
   setLoading(true);setError("");
   try{
@@ -80,6 +108,11 @@ export default function MasterCatalogueReview(){
     return <div key={item.id} className="space-y-3 py-4">
      <div><p className="font-semibold text-sm">{item.product_name}</p><p className="text-xs text-slate-500">{item.brand||"Brand missing"} · {item.source_company||"Company missing"} · SKU {item.source_sku||"—"}</p><p className="mt-1 text-xs text-amber-800">{item.reason}</p><p className="text-[11px] text-slate-400">{item.source_file||"CSV"} · Row {item.source_row_number||"—"}</p></div>
      {(()=>{const suggestion=getReviewSuggestion(item,draft,categories);return <div className="rounded-lg border border-blue-200 bg-blue-50 p-3"><p className="text-sm font-semibold text-blue-950">Suggested fix: {suggestion.title}</p><p className="mt-1 text-xs leading-5 text-blue-900">{suggestion.detail}</p>{suggestion.canApply&&suggestion.categoryId&&<button type="button" onClick={()=>setField("category_id",suggestion.categoryId)} className="mt-2 rounded-md border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-blue-800">Apply suggested category: {categories.find(x=>x.id===suggestion.categoryId)?.name}</button>}</div>;})()}
+     {(String(item.reason).toLowerCase().includes("sku")||String(item.reason).toLowerCase().includes("barcode"))&&<div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-amber-950">Existing product / alias match</p><button type="button" disabled={conflictLoading===item.id} onClick={()=>void findConflict(item,draft)} className="rounded-md border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900">{conflictLoading===item.id?"Searching…":"Find existing product"}</button></div>
+      {(conflictMatches[item.id]||[]).map(match=><label key={match.id} className="flex cursor-pointer items-start gap-2 rounded-md border bg-white p-2 text-xs"><input type="radio" name={"match-"+item.id} checked={selectedMatches[item.id]===match.id} onChange={()=>setSelectedMatches(v=>({...v,[item.id]:match.id}))}/><span><strong>{match.name}</strong><br/>{match.brand||"No brand"} · {match.pack_size||match.weight||"No pack"} {match.unit||""}<br/>SKU: {match.source_sku||"—"} · Barcode: {match.barcode||"—"}</span></label>)}
+      {(conflictMatches[item.id]||[]).length>0&&<button type="button" disabled={busyId===item.id||!selectedMatches[item.id]} onClick={async()=>{setBusyId(item.id);setError("");try{await keepAsAlias(item,draft);const {error:queueError}=await supabase.from("catalogue_import_review_queue").update({payload:draft,review_status:"resolved",reviewed_at:new Date().toISOString()}).eq("id",item.id);if(queueError)throw queueError;setImportRows(v=>v.filter(x=>x.id!==item.id));setNotice("Alternate name saved as an alias of the selected master product. No duplicate master product was created.");}catch(e:any){setError(e?.message||"Could not save alias.");}finally{setBusyId(null);}}} className="rounded-md bg-amber-700 px-3 py-2 text-xs font-semibold text-white">Keep as alias of selected product</button>}
+     </div>}
      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
       <label className="text-xs font-medium">Product name<input value={draft.name||""} onChange={e=>setField("name",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
       <label className="text-xs font-medium">Brand<input value={draft.brand||""} onChange={e=>setField("brand",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
