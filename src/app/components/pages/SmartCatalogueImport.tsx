@@ -247,11 +247,20 @@ export default function SmartCatalogueImport() {
           has("sunflower oil","rice","atta","dal","sugar","salt","spice","masala","grocery") ? "Grocery" : "";
         return inferredName ? categoryRows.find(c => normalizeCategory(c.name) === normalizeCategory(inferredName)) : undefined;
       };
-      const {data: categoryPreview,error: categoryPreviewError}=await supabase.rpc("resolve_catalogue_import_categories",{
-        p_rows:records.map(r=>({name:r.name,product_variant:r.product_variant,category:r.category,source_subcategory:r.source_subcategory}))
-      });
-      if(categoryPreviewError)throw categoryPreviewError;
-      const resolvedCategoryByIndex=new Map<number,string>((categoryPreview||[]).map((item:any)=>[Number(item.source_index),String(item.category_id||"")]));
+      // Keep category resolution requests small: the database resolver performs
+      // per-row category inference and large CSV payloads can exceed Postgres statement timeout.
+      const resolvedCategoryByIndex=new Map<number,string>();
+      const categoryChunkSize=20;
+      for(let offset=0;offset<records.length;offset+=categoryChunkSize){
+        const categoryChunk=records.slice(offset,offset+categoryChunkSize);
+        const {data:categoryPreview,error:categoryPreviewError}=await supabase.rpc("resolve_catalogue_import_categories",{
+          p_rows:categoryChunk.map(r=>({name:r.name,product_variant:r.product_variant,category:r.category,source_subcategory:r.source_subcategory}))
+        });
+        if(categoryPreviewError)throw new Error(`Category preview failed at row ${offset+1}: ${categoryPreviewError.message}`);
+        for(const item of categoryPreview||[]){
+          resolvedCategoryByIndex.set(offset+Number((item as any).source_index),String((item as any).category_id||""));
+        }
+      }
       const mapped=records.map((r,i)=>{
         const cat=inferCategory(r);
         return {...r,key:`csv-${Date.now()}-${i}`,category_id:cat?.id||resolvedCategoryByIndex.get(i)||"",selected:true,status:"New" as const,imageUrl:"",imageQuery:[r.name,r.brand,r.pack_size||r.weight,r.product_variant,r.packaging_type,"product packaging"].filter(Boolean).join(" "),imageResults:[],imageMessage:"",searching:false,savingImage:false,};
@@ -290,10 +299,26 @@ export default function SmartCatalogueImport() {
     setBusy(true);setError("");setNotice("");
     try{
       const payload=selected.map(r=>({name:r.name.trim(),brand:r.brand.trim()||null,category_id:r.category_id||null,barcode:r.barcode.trim()||null,manufacturer:r.manufacturer.trim()||null,weight:r.weight.trim()||r.pack_size.trim()||null,pack_size:r.pack_size.trim()||r.weight.trim()||null,product_variant:r.product_variant.trim()||null,packaging_type:r.packaging_type.trim()||null,unit:r.unit.trim()||null,description:r.description.trim()||null,source_company:r.source_company.trim()||null,source_sku:r.source_sku.trim()||null,source_subcategory:r.source_subcategory.trim()||null,category:r.category.trim()||null,mrp:r.mrp.trim()&&Number.isFinite(Number(r.mrp.replace(/[₹,\s]/g,"")))?Number(r.mrp.replace(/[₹,\s]/g,"")):null}));
-      const {data,error}=await supabase.rpc("admin_import_universal_catalogue_batch",{p_rows:payload});
-      if(error)throw error;
-      const result=data as {created?:number;existing?:number;needs_review?:number;results?:Array<{source_index:number;action:string;product_id?:string;name?:string;brand?:string|null;category_id?:string|null}>};
-      const created=(result?.results||[]).filter(item=>item.action==="created"&&item.product_id);
+      // Import in small committed transactions. The database performs identity
+      // matching and family synchronization per row; sending an entire CSV in one
+      // RPC can exceed the project's Postgres statement timeout.
+      const importChunkSize=5;
+      const totalChunks=Math.ceil(payload.length/importChunkSize);
+      const combinedResults:{source_index:number;action:string;product_id?:string;name?:string;brand?:string|null;category_id?:string|null}[]=[];
+      let createdCount=0,existingCount=0,reviewCount=0;
+      for(let offset=0;offset<payload.length;offset+=importChunkSize){
+        const chunk=payload.slice(offset,offset+importChunkSize);
+        setNotice(`Importing batch ${Math.floor(offset/importChunkSize)+1} of ${totalChunks} (${Math.min(offset+chunk.length,payload.length)} of ${payload.length} products)…`);
+        const {data,error}=await supabase.rpc("admin_import_universal_catalogue_batch",{p_rows:chunk});
+        if(error)throw new Error(`Import stopped at product ${offset+1}: ${error.message}. Previously completed batches are saved; retrying is safe because the import is idempotent.`);
+        const result=data as {created?:number;existing?:number;needs_review?:number;results?:Array<{source_index:number;action:string;product_id?:string;name?:string;brand?:string|null;category_id?:string|null}>};
+        createdCount+=Number(result?.created||0);
+        existingCount+=Number(result?.existing||0);
+        reviewCount+=Number(result?.needs_review||0);
+        combinedResults.push(...(result?.results||[]).map(item=>({...item,source_index:offset+Number(item.source_index)})));
+      }
+      const result={created:createdCount,existing:existingCount,needs_review:reviewCount,results:combinedResults};
+      const created=(result.results||[]).filter(item=>item.action==="created"&&item.product_id);
       for (const item of created) {
         const source=selected[item.source_index];
         const rawMrp=String(source?.mrp||"").replace(/[₹,\\s]/g,"");
