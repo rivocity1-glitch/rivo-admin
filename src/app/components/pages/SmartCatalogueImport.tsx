@@ -118,7 +118,7 @@ export default function SmartCatalogueImport() {
     const rows=(leafResult.data||[]).map(category=>({
       id:category.id,
       name:category.name,
-      label:`${parentNames.get(category.parent_id)||"Other"} › ${category.name}`
+      label:`${parentNames.get(category.parent_id||"")||"Other"} › ${category.name}`
     }));
     setCategories(rows);
     return rows;
@@ -175,7 +175,7 @@ export default function SmartCatalogueImport() {
       if(categoryResolution.error)throw categoryResolution.error;
       const resolvedCategoryIds=new Map<number,string>(
         (Array.isArray(categoryResolution.data)?categoryResolution.data:[])
-          .map((item:any)=>[Number(item.source_index),String(item.category_id||"")])
+          .map((item:any)=>[Number(item.source_index),String(item.category_id||"")] as [number,string])
       );
       const mapped=records.map((r,i)=>{
         const categoryId=resolvedCategoryIds.get(i)||"";
