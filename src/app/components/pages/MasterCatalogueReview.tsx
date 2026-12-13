@@ -120,25 +120,25 @@ export default function MasterCatalogueReview(){
     const setField=(key:string,value:any)=>setImportEdits(v=>({...v,[item.id]:{...(v[item.id]||{}),[key]:value}}));
     return <div key={item.id} className="space-y-3 py-4">
      <div><p className="font-semibold text-sm">{item.product_name}</p><p className="text-xs text-slate-500">{item.brand||"Brand missing"} · {item.source_company||"Company missing"} · SKU {item.source_sku||"—"}</p><p className="mt-1 text-xs text-amber-800">{item.reason}</p><p className="text-[11px] text-slate-400">{item.source_file||"CSV"} · Row {item.source_row_number||"—"}</p></div>
-     {(()=>{const suggestion=getReviewSuggestion(item,draft,categories);return <div className="rounded-lg border border-blue-200 bg-blue-50 p-3"><p className="text-sm font-semibold text-blue-950">Suggested fix: {suggestion.title}</p><p className="mt-1 text-xs leading-5 text-blue-900">{suggestion.detail}</p>{suggestion.canApply&&suggestion.categoryId&&<button type="button" onClick={()=>setField("category_id",suggestion.categoryId)} className="mt-2 rounded-md border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-blue-800">Apply suggested category: {categories.find(x=>x.id===suggestion.categoryId)?.name}</button>}</div>;})()}
-     {(String(item.reason).toLowerCase().includes("sku")||String(item.reason).toLowerCase().includes("barcode"))&&<div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-amber-950">Existing product / alias match</p><button type="button" disabled={conflictLoading===item.id} onClick={()=>void findConflict(item,draft)} className="rounded-md border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900">{conflictLoading===item.id?"Searching…":"Find existing product"}</button></div>
-      {(conflictMatches[item.id]||[]).map(match=><label key={match.id} className="flex cursor-pointer items-start gap-2 rounded-md border bg-white p-2 text-xs"><input type="radio" name={"match-"+item.id} checked={selectedMatches[item.id]===match.id} onChange={()=>setSelectedMatches(v=>({...v,[item.id]:match.id}))}/><span><strong>{match.name}</strong><br/>{match.brand||"No brand"} · {match.pack_size||match.weight||"No pack"} {match.unit||""}<br/>SKU: {match.source_sku||"—"} · Barcode: {match.barcode||"—"}</span></label>)}
-      {(conflictMatches[item.id]||[]).length>0&&<button type="button" disabled={busyId===item.id||!selectedMatches[item.id]} onClick={async()=>{setBusyId(item.id);setError("");try{await keepAsAlias(item,draft);const {error:queueError}=await supabase.from("catalogue_import_review_queue").update({payload:draft,review_status:"resolved",reviewed_at:new Date().toISOString()}).eq("id",item.id);if(queueError)throw queueError;setImportRows(v=>v.filter(x=>x.id!==item.id));setNotice("Alternate name saved as an alias of the selected master product. No duplicate master product was created.");}catch(e:any){setError(e?.message||"Could not save alias.");}finally{setBusyId(null);}}} className="rounded-md bg-amber-700 px-3 py-2 text-xs font-semibold text-white">Keep as alias of selected product</button>}
-     </div>}
-     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-      <label className="text-xs font-medium">Product name<input value={draft.name||""} onChange={e=>setField("name",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
-      <label className="text-xs font-medium">Brand<input value={draft.brand||""} onChange={e=>setField("brand",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
-      <label className="text-xs font-medium">Manufacturer<input value={draft.manufacturer||""} onChange={e=>setField("manufacturer",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
-      <label className="text-xs font-medium">Company SKU<input value={draft.source_sku||""} onChange={e=>setField("source_sku",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
-      <label className="text-xs font-medium">Pack size<input value={draft.pack_size||draft.weight||""} onChange={e=>{setField("pack_size",e.target.value);setField("weight",e.target.value);}} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
-      <label className="text-xs font-medium">Unit<input value={draft.unit||""} onChange={e=>setField("unit",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
-      <label className="text-xs font-medium">Variant<input value={draft.product_variant||""} onChange={e=>setField("product_variant",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
-      <label className="text-xs font-medium">Packaging<input value={draft.packaging_type||""} onChange={e=>setField("packaging_type",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
-      <label className="text-xs font-medium">Barcode<input value={draft.barcode||""} onChange={e=>setField("barcode",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
-      <label className="text-xs font-medium">MRP<input type="number" min="0" value={draft.mrp??""} onChange={e=>setField("mrp",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
-      <label className="text-xs font-medium sm:col-span-2">Leaf category<select value={draft.category_id||""} onChange={e=>setField("category_id",e.target.value)} className="mt-1 h-9 w-full rounded border bg-white px-2 text-sm"><option value="">Select category</option>{categories.map(cat=><option key={cat.id} value={cat.id}>{parents[cat.parent_id||""]||"Other"} › {cat.name}</option>)}</select></label>
-     </div>
+     <details className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <summary className="cursor-pointer text-sm font-semibold text-slate-700">Edit product details (optional)</summary>
+      <div className="mt-3">
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+       <label className="text-xs font-medium">Product name<input value={draft.name||""} onChange={e=>setField("name",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+       <label className="text-xs font-medium">Brand<input value={draft.brand||""} onChange={e=>setField("brand",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+       <label className="text-xs font-medium">Manufacturer<input value={draft.manufacturer||""} onChange={e=>setField("manufacturer",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+       <label className="text-xs font-medium">Company SKU<input value={draft.source_sku||""} onChange={e=>setField("source_sku",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+       <label className="text-xs font-medium">Pack size<input value={draft.pack_size||draft.weight||""} onChange={e=>{setField("pack_size",e.target.value);setField("weight",e.target.value);}} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+       <label className="text-xs font-medium">Unit<input value={draft.unit||""} onChange={e=>setField("unit",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+       <label className="text-xs font-medium">Variant<input value={draft.product_variant||""} onChange={e=>setField("product_variant",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+       <label className="text-xs font-medium">Packaging<input value={draft.packaging_type||""} onChange={e=>setField("packaging_type",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+       <label className="text-xs font-medium">Barcode<input value={draft.barcode||""} onChange={e=>setField("barcode",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+       <label className="text-xs font-medium">MRP<input type="number" min="0" value={draft.mrp??""} onChange={e=>setField("mrp",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+       <label className="text-xs font-medium sm:col-span-2">Leaf category<select value={draft.category_id||""} onChange={e=>setField("category_id",e.target.value)} className="mt-1 h-9 w-full rounded border bg-white px-2 text-sm"><option value="">Select category</option>{categories.map(cat=><option key={cat.id} value={cat.id}>{parents[cat.parent_id||""]||"Other"} › {cat.name}</option>)}</select></label>
+      </div>
+
+      </div>
+     </details>
      <div className="flex flex-wrap gap-2">
       <button disabled={busyId===item.id} onClick={async()=>{
        if(!String(draft.name||"").trim()){setError("Product name is required.");return;}
@@ -159,8 +159,8 @@ export default function MasterCatalogueReview(){
         setImportRows(v=>v.filter(x=>x.id!==item.id));setImportEdits(v=>{const n={...v};delete n[item.id];return n;});setNotice("Product created/matched in the master catalogue and review row resolved.");
        }catch(e:any){setError(e?.message||"Could not resolve this catalogue row.");}
        finally{setBusyId(null);}
-      }} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{busyId===item.id?"Saving…":"Save corrections & create/match product"}</button>
-      <button disabled={busyId===item.id} onClick={async()=>{setBusyId(item.id);const {error}=await supabase.from("catalogue_import_review_queue").update({review_status:"dismissed",reviewed_at:new Date().toISOString()}).eq("id",item.id);if(error)setError(error.message);else{setImportRows(v=>v.filter(x=>x.id!==item.id));setNotice("Review row dismissed without importing.");}setBusyId(null);}} className="rounded-lg border px-3 py-2 text-xs font-semibold text-slate-600">Dismiss</button>
+      }} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{busyId===item.id?"Saving…":"Create New Product"}</button>
+      <button disabled={busyId===item.id} onClick={async()=>{setBusyId(item.id);const {error}=await supabase.from("catalogue_import_review_queue").update({review_status:"dismissed",reviewed_at:new Date().toISOString()}).eq("id",item.id);if(error)setError(error.message);else{setImportRows(v=>v.filter(x=>x.id!==item.id));setNotice("Review row dismissed without importing.");}setBusyId(null);}} className="rounded-lg border px-3 py-2 text-xs font-semibold text-slate-600">Skip</button>
      </div>
     </div>;
    })}</div>}
