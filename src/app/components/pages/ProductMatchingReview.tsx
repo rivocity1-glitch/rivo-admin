@@ -23,6 +23,19 @@ const same = (a: unknown, b: unknown) => !!norm(a) && norm(a) === norm(b);
 const pack = (p: { pack_size?: string | null; weight?: string | null }) => norm(p.pack_size || p.weight);
 const variant = (p: { product_variant?: string | null }) => norm(p.product_variant);
 
+async function fetchAllPages<T>(buildQuery: () => any): Promise<T[]> {
+  const rows: T[] = [];
+  const pageSize = 1000;
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await buildQuery().range(from, from + pageSize - 1);
+    if (error) throw error;
+    const page = (data || []) as T[];
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return rows;
+}
+
 function candidateFor(row: VendorProduct, master: MasterProduct, aliasMatch = false): Candidate | null {
   const rowBarcode = String(row.barcode || "").replace(/\\D/g, "");
   const masterBarcode = String(master.barcode || "").replace(/\\D/g, "");
@@ -64,22 +77,19 @@ export default function ProductMatchingReview() {
     quiet ? setRefreshing(true) : setLoading(true);
     setNotice("");
     try {
-      const [vendorResult, masterResult, aliasResult] = await Promise.all([
-        supabase.from("products")
+      const [vendorRows, masterRows, aliasRows] = await Promise.all([
+        fetchAllPages<VendorProduct>(() => supabase.from("products")
           .select("id,name,brand,barcode,weight,pack_size,unit,product_variant,packaging_type,universal_product_id,vendor_id,status")
-          .is("universal_product_id", null).order("name").limit(1000),
-        supabase.from("universal_products")
+          .is("universal_product_id", null).order("id")),
+        fetchAllPages<MasterProduct>(() => supabase.from("universal_products")
           .select("id,name,brand,barcode,weight,pack_size,unit,product_variant,packaging_type,source_catalogue_id")
-          .order("name").limit(5000),
-        supabase.from("universal_product_aliases")
-          .select("alias,universal_product_id").limit(10000)
+          .order("id")),
+        fetchAllPages<{ alias: string; universal_product_id: string }>(() => supabase.from("universal_product_aliases")
+          .select("alias,universal_product_id").order("id"))
       ]);
-      if (vendorResult.error) throw vendorResult.error;
-      if (masterResult.error) throw masterResult.error;
-      if (aliasResult.error) throw aliasResult.error;
-      setVendors((vendorResult.data || []) as VendorProduct[]);
-      setMasters((masterResult.data || []) as MasterProduct[]);
-      setAliases((aliasResult.data || []) as Array<{ alias: string; universal_product_id: string }>);
+      setVendors(vendorRows);
+      setMasters(masterRows);
+      setAliases(aliasRows);
     } catch (error: any) {
       setNotice(error?.message || "Could not load product matching queue.");
     } finally {
