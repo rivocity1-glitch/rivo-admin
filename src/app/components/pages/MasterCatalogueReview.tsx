@@ -58,7 +58,7 @@ export default function MasterCatalogueReview(){
   const alias=String(draft.name||"").trim();if(!alias)throw new Error("Alternate product name is required.");
   const normalizeAlias=(v:string)=>v.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
   const normalized=normalizeAlias(alias);
-  const {data:found,error:readError}=await supabase.from("universal_product_aliases").select("universal_product_id,alias").eq("alias",alias).limit(5);
+  const {data:found,error:readError}=await supabase.from("universal_product_aliases").select("universal_product_id,alias").ilike("alias",alias).limit(5);
   if(readError)throw readError;
   if(found&&found.length){if(found.some(x=>x.universal_product_id===targetId))return;throw new Error("This alias already belongs to another master product.");}
   const {error}=await supabase.from("universal_product_aliases").insert({universal_product_id:targetId,alias,alias_name:alias,normalized_alias:normalized,brand_normalized:normalizeAlias(String(draft.brand||item.brand||"")),pack_normalized:normalizeAlias(String(draft.pack_size||draft.weight||"")),unit_normalized:normalizeAlias(String(draft.unit||"")),variant_normalized:normalizeAlias(String(draft.product_variant||"")),packaging_normalized:normalizeAlias(String(draft.packaging_type||"")),source:"csv_import_review"});
