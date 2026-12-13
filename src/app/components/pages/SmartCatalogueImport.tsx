@@ -7,7 +7,9 @@ import VendorCatalogueRequests from "./VendorCatalogueRequests";
 
 type ProductRow = {
   key: string; id?: string; name: string; brand: string; category_id: string;
-  barcode: string; manufacturer: string; weight: string; unit: string; description: string; product_variant: string; packaging_type: string; pack_size: string;
+  barcode: string; manufacturer: string; weight: string; unit: string; description: string;
+  product_variant: string; packaging_type: string; pack_size: string;
+  source_company: string; source_sku: string; source_subcategory: string; mrp: string;
   selected: boolean; status: "New" | "Duplicate" | "Needs Review";
   imageUrl: string; imageQuery: string; imageResults: ImageResult[]; imageMessage: string;
   searching: boolean; savingImage: boolean;
@@ -39,6 +41,10 @@ const HEADER_ALIASES: Record<string, string[]> = {
   brand: ["brand","brand_name","make"], category: ["category","category_name","product_category","vendor_category"],
   barcode: ["barcode","ean","upc","ean_code","barcode_ean","gtin"],
   manufacturer: ["manufacturer","manufacturer_name","mfg","made_by"],
+  source_company: ["source_company","company","company_name","parent_company","parent_company_name","brand_owner","company_group"],
+  source_sku: ["source_sku","company_sku","manufacturer_sku","mfg_sku","product_code","item_code","article_code","sku"],
+  source_subcategory: ["source_subcategory","subcategory","sub_category","leaf_category","sub_category_name"],
+  mrp: ["mrp","max_retail_price","maximum_retail_price","retail_price"],
   weight: ["weight","net_weight"],
   unit: ["unit","unit_of_measure","uom"], product_variant: ["product_variant","variant_name","flavour","flavor","type"],
   packaging_type: ["packaging_type","package_type","container_type","pack_type","packaging"],
@@ -66,7 +72,25 @@ function recordsFromGrid(grid: unknown[][]) {
     const explicitPackaging=get(values,"packaging_type");
     const explicitProductVariant=get(values,"product_variant");
     const packSize=get(values,"pack_size")||get(values,"weight");
-    return {line:headerIndex+i+2,name:get(values,"name"),brand:get(values,"brand"),category:get(values,"category"),barcode:get(values,"barcode"),manufacturer:get(values,"manufacturer"),weight:get(values,"weight")||packSize,pack_size:packSize,unit:get(values,"unit"),product_variant:explicitProductVariant||(rawVariant&&!isPackagingType(rawVariant)?rawVariant:""),packaging_type:explicitPackaging||(rawVariant&&isPackagingType(rawVariant)?rawVariant:""),description:get(values,"description")};
+    const sourceCompany=get(values,"source_company");
+    return {
+      line:headerIndex+i+2,
+      name:get(values,"name"),
+      brand:get(values,"brand"),
+      category:get(values,"category"),
+      source_subcategory:get(values,"source_subcategory")||get(values,"category"),
+      barcode:get(values,"barcode"),
+      manufacturer:get(values,"manufacturer"),
+      source_company:sourceCompany,
+      source_sku:get(values,"source_sku"),
+      mrp:get(values,"mrp"),
+      weight:get(values,"weight")||packSize,
+      pack_size:packSize,
+      unit:get(values,"unit"),
+      product_variant:explicitProductVariant||(rawVariant&&!isPackagingType(rawVariant)?rawVariant:""),
+      packaging_type:explicitPackaging||(rawVariant&&isPackagingType(rawVariant)?rawVariant:""),
+      description:get(values,"description")
+    };
   }).filter(row=>row.name);
 }
 function recordsFromCsv(text: string) { return recordsFromGrid(parseCsv(text)); }
@@ -80,12 +104,39 @@ export default function SmartCatalogueImport() {
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
-  const [categories,setCategories]=useState<Array<{id:string;name:string}>>([]);
+  const [categories,setCategories]=useState<Array<{id:string;name:string;label:string}>>([]);
   const [catalogueView,setCatalogueView]=useState<"import"|"matching"|"requests"|"master">("import");
 
   const loadCategories=async()=>{
-    const {data,error}=await supabase.from("product_categories").select("id,name").order("name");
-    if(error)throw error;setCategories(data||[]);return data||[];
+    const [leafResult,parentResult]=await Promise.all([
+      supabase.from("product_categories").select("id,name,parent_id").eq("status","active").not("parent_id","is",null).order("name"),
+      supabase.from("product_categories").select("id,name").eq("status","active").is("parent_id",null)
+    ]);
+    if(leafResult.error)throw leafResult.error;
+    if(parentResult.error)throw parentResult.error;
+    const parentNames=new Map((parentResult.data||[]).map(parent=>[parent.id,parent.name]));
+    const rows=(leafResult.data||[]).map(category=>({
+      id:category.id,
+      name:category.name,
+      label:`${parentNames.get(category.parent_id)||"Other"} › ${category.name}`
+    }));
+    setCategories(rows);
+    return rows;
+  };
+  const loadExistingMasters=async()=>{
+    const all:any[]=[];
+    const pageSize=1000;
+    for(let from=0;;from+=pageSize){
+      const {data,error}=await supabase.from("universal_products")
+        .select("id,name,brand,barcode,weight,pack_size,unit,product_variant,packaging_type,source_company,source_sku")
+        .order("id")
+        .range(from,from+pageSize-1);
+      if(error)throw error;
+      const page=data||[];
+      all.push(...page);
+      if(page.length<pageSize)break;
+    }
+    return all;
   };
   const handleFile=async(file?:File)=>{
     if(!file)return;
@@ -109,65 +160,64 @@ export default function SmartCatalogueImport() {
         if (!parsed) throw (lastError instanceof Error ? lastError : new Error("No worksheet contains a recognizable product-name column."));
         records = parsed;
       } else { records = recordsFromCsv(await file.text()); }
-      const [categoryRows,masterResult]=await Promise.all([
+      const [categoryRows,existing]=await Promise.all([
         loadCategories(),
-        supabase.from("universal_products").select("id,name,brand,barcode,weight,pack_size,unit,product_variant,packaging_type")
+        loadExistingMasters()
       ]);
-      if(masterResult.error)throw masterResult.error;
-      const normalizeCategory=(v:string)=>normalize(v);
-      const categoryAliases: Record<string, string[]> = {
-        "Grocery": ["groceries","food","food products","fmcg","edible oil","cooking oil","oil and ghee","oil & ghee","staples","grocery and staples"],
-        "Bakery": ["biscuits","cookies","bread","cakes","rusk","bakery products","confectionery"],
-        "Beverages": ["drinks","soft drinks","juice","juices","water","tea and coffee","beverage"],
-        "Dairy": ["milk products","dairy products","milk","ghee","butter","cheese","paneer","curd","yogurt"],
-        "Personal Care": ["personalcare","beauty","skin care","hair care","oral care","hygiene"],
-        "Home & Kitchen": ["home","kitchen","household","cleaning","utensils"],
-        "Fruits & Vegetables": ["fruits","vegetables","fresh produce"],
-        "Medical": ["healthcare","health","pharmacy","medicines"],
-        "Pet Food": ["pet","pet supplies","petcare"],
-        "Stationery": ["stationary","office supplies","school supplies"],
-        "Electronics": ["electronic","mobile accessories","accessories"]
-      };
-      const inferCategory = (r: typeof records[number]) => {
-        const supplied = normalizeCategory(r.category);
-        if (supplied && !["uncategorised","uncategorized","unclassified","other","na","n a"].includes(supplied)) {
-          const direct = categoryRows.find(c => normalizeCategory(c.name) === supplied);
-          if (direct) return direct;
-          const alias = Object.entries(categoryAliases).find(([, values]) => values.some(v => normalizeCategory(v) === supplied));
-          if (alias) return categoryRows.find(c => normalizeCategory(c.name) === normalizeCategory(alias[0]));
-        }
-        const haystack = normalize([r.name,r.brand,r.category,r.product_variant,r.description,r.manufacturer].filter(Boolean).join(" "));
-        const has = (...terms:string[]) => terms.some(term => haystack.includes(normalize(term)));
-        const inferredName =
-          has("sunflower oil","refined oil","groundnut oil","soyabean oil","soya oil","mustard oil","rice bran oil","edible oil","cooking oil","olive oil","fortune oil","atta","wheat flour","maida","besan","rice","dal","pulses","lentils","sugar","salt","spices","masala","tea","coffee","noodles","pasta","sauce","pickle","jam","honey","grocery") ? "Grocery" :
-          has("milk","paneer","curd","dahi","yogurt","butter","cheese","cream","lassi") ? "Dairy" :
-          has("biscuit","cookie","bread","bun","pav","cake","rusk","toast","muffin","croissant","bakery") ? "Bakery" :
-          has("juice","soft drink","cold drink","water bottle","soda","cola","energy drink","beverage") ? "Beverages" :
-          has("shampoo","soap","toothpaste","toothbrush","face wash","body lotion","detergent","sanitary","deodorant","hair oil","skin cream") ? "Personal Care" :
-          has("mobile","charger","cable","earphone","headphone","electronics","power bank") ? "Electronics" :
-          has("notebook","pen","pencil","marker","stationery","paper") ? "Stationery" :
-          has("dog food","cat food","pet food") ? "Pet Food" :
-          has("medicine","tablet","capsule","syrup","medical") ? "Medical" :
-          has("utensil","cookware","kitchen","cleaner","dishwash","floor cleaner") ? "Home & Kitchen" : "";
-        return inferredName ? categoryRows.find(c => normalizeCategory(c.name) === normalizeCategory(inferredName)) : undefined;
-      };
-      const mapped=records.map((r,i)=>{
-        const cat=inferCategory(r);
-        return {...r,key:`csv-${Date.now()}-${i}`,category_id:cat?.id||"",selected:true,status:"New" as const,imageUrl:"",imageQuery:[r.name,r.brand,r.pack_size||r.weight,r.product_variant,r.packaging_type,"product packaging"].filter(Boolean).join(" "),imageResults:[],imageMessage:"",searching:false,savingImage:false,};
+      const categoryResolution=await supabase.rpc("resolve_catalogue_import_categories",{
+        p_rows:records.map(r=>({
+          name:r.name,
+          product_variant:r.product_variant,
+          category:r.category,
+          source_subcategory:r.source_subcategory
+        }))
       });
-      const existing=masterResult.data||[];
-      const identity=(p:any)=>({name:normalize(p.name||""),brand:normalize(p.brand||""),pack:normalize(p.pack_size||p.weight||""),unit:normalize(p.unit||""),variant:normalize(p.product_variant||""),packaging:normalize(p.packaging_type||"")});
-      const sameIdentity=(a:any,b:any)=>{const x=identity(a),y=identity(b);return x.name===y.name&&x.brand===y.brand&&x.pack===y.pack&&x.unit===y.unit&&x.variant===y.variant&&x.packaging===y.packaging;};
+      if(categoryResolution.error)throw categoryResolution.error;
+      const resolvedCategoryIds=new Map<number,string>(
+        (Array.isArray(categoryResolution.data)?categoryResolution.data:[])
+          .map((item:any)=>[Number(item.source_index),String(item.category_id||"")])
+      );
+      const mapped=records.map((r,i)=>{
+        const categoryId=resolvedCategoryIds.get(i)||"";
+        return {
+          ...r,
+          key:`csv-${Date.now()}-${i}`,
+          category_id:categoryId,
+          selected:true,
+          status:"New" as const,
+          imageUrl:"",
+          imageQuery:[r.name,r.brand,r.pack_size||r.weight,r.product_variant,r.packaging_type,"product packaging"].filter(Boolean).join(" "),
+          imageResults:[],
+          imageMessage:"",
+          searching:false,
+          savingImage:false
+        };
+      });
+      const identity=(p:any)=>({
+        name:normalize(p.name||""),
+        brand:normalize(p.brand||""),
+        pack:normalize(p.pack_size||p.weight||""),
+        unit:normalize(p.unit||""),
+        variant:normalize(p.product_variant||""),
+        packaging:normalize(p.packaging_type||"")
+      });
+      const sameIdentity=(a:any,b:any)=>{
+        const x=identity(a),y=identity(b);
+        return x.name===y.name&&x.brand===y.brand&&x.pack===y.pack&&x.unit===y.unit&&x.variant===y.variant&&x.packaging===y.packaging;
+      };
       const seen: any[]=[];
       const marked=mapped.map(row=>{
-        const barcode=String(row.barcode||"").trim();
-        const databaseBarcodeMatch=barcode?existing.find(p=>String(p.barcode||"").trim()===barcode):undefined;
-        const csvBarcodeMatch=barcode?seen.find(p=>String(p.barcode||"").trim()===barcode):undefined;
-        const databaseIdentityMatch=!barcode?existing.find(p=>sameIdentity(row,p)):undefined;
-        const csvIdentityMatch=!barcode?seen.find(p=>sameIdentity(row,p)):undefined;
-        const barcodeMatch=databaseBarcodeMatch||csvBarcodeMatch;
-        const exactIdentityMatch=databaseIdentityMatch||csvIdentityMatch||(barcodeMatch&&sameIdentity(row,barcodeMatch));
-        const status=barcodeMatch&&!sameIdentity(row,barcodeMatch)?"Needs Review":(exactIdentityMatch?"Duplicate":"New");
+        const barcode=String(row.barcode||"").replace(/\\s+/g,"");
+        const company=normalize(row.source_company||"");
+        const companySku=normalize(row.source_sku||"");
+        const findBarcode=(items:any[])=>barcode?items.find(p=>String(p.barcode||"").replace(/\\s+/g,"")===barcode):undefined;
+        const findCompanySku=(items:any[])=>company&&companySku?items.find(p=>normalize(p.source_company||"")===company&&normalize(p.source_sku||"")===companySku):undefined;
+        const barcodeMatch=findBarcode(existing)||findBarcode(seen);
+        const companySkuMatch=findCompanySku(existing)||findCompanySku(seen);
+        const identityMatch=existing.find(p=>sameIdentity(row,p))||seen.find(p=>sameIdentity(row,p));
+        const identityBarcodeConflict=identityMatch&&barcode&&identityMatch.barcode&&String(identityMatch.barcode).replace(/\\s+/g,"")!==barcode;
+        const conflict=(barcodeMatch&&!sameIdentity(row,barcodeMatch))||(companySkuMatch&&!sameIdentity(row,companySkuMatch))||identityBarcodeConflict;
+        const status=conflict?"Needs Review":(barcodeMatch||companySkuMatch||identityMatch?"Duplicate":"New");
         seen.push(row);
         return {...row,status:status as ProductRow["status"],selected:status==="New"};
       });
@@ -184,15 +234,38 @@ export default function SmartCatalogueImport() {
     if(!selected.length){setError("Select at least one new product.");return;}
     setBusy(true);setError("");setNotice("");
     try{
-      const payload=selected.map(r=>({name:r.name.trim(),brand:r.brand.trim()||null,category_id:r.category_id||null,barcode:r.barcode.trim()||null,manufacturer:r.manufacturer.trim()||null,weight:r.weight.trim()||r.pack_size.trim()||null,pack_size:r.pack_size.trim()||r.weight.trim()||null,product_variant:r.product_variant.trim()||null,packaging_type:r.packaging_type.trim()||null,unit:r.unit.trim()||null,description:r.description.trim()||null,status:"active"}));
+      const missingCategory=selected.filter(r=>!r.category_id);
+      if(missingCategory.length){
+        throw new Error(`${missingCategory.length} selected product(s) do not have an active leaf category. Assign a leaf category before importing.`);
+      }
+      const payload=selected.map(r=>({
+        name:r.name.trim(),
+        brand:r.brand.trim()||null,
+        category_id:r.category_id,
+        barcode:r.barcode.trim()||null,
+        manufacturer:r.manufacturer.trim()||null,
+        parent_company:r.source_company.trim()||null,
+        source_company:r.source_company.trim()||null,
+        source_sku:r.source_sku.trim()||null,
+        source_subcategory:r.source_subcategory.trim()||null,
+        mrp:r.mrp.trim()&&Number.isFinite(Number(r.mrp))?Number(r.mrp):null,
+        weight:r.weight.trim()||r.pack_size.trim()||null,
+        pack_size:r.pack_size.trim()||r.weight.trim()||null,
+        product_variant:r.product_variant.trim()||null,
+        packaging_type:r.packaging_type.trim()||null,
+        unit:r.unit.trim()||null,
+        description:r.description.trim()||null,
+        status:"active"
+      }));
       const inserted: any[]=[];
       for(let i=0;i<payload.length;i+=100){
-        const {data,error}=await supabase.from("universal_products").insert(payload.slice(i,i+100)).select("id,source_catalogue_id,name,brand,category_id,barcode,manufacturer,weight,pack_size,product_variant,packaging_type,unit,description,image_url");
+        const {data,error}=await supabase.from("universal_products").insert(payload.slice(i,i+100)).select("id,source_catalogue_id,name,brand,parent_company,source_company,source_sku,source_subcategory,mrp,category_id,barcode,manufacturer,weight,pack_size,product_variant,packaging_type,unit,description,image_url");
         if(error)throw error;inserted.push(...(data||[]));
       }
       const insertedRows=inserted.map((p:any)=>{
-        const source=selected.find(r=>normalize(r.name)===normalize(p.name||"")&&normalize(r.brand)===normalize(p.brand||"")&&normalize(r.pack_size||r.weight)===normalize(p.pack_size||p.weight||"")&&normalize(r.product_variant)===normalize(p.product_variant||"")&&normalize(r.packaging_type)===normalize(p.packaging_type||""));
-        return { ...source!,id:p.id,name:p.name||source!.name,brand:p.brand||"",category_id:p.category_id||"",imageUrl:source!.imageUrl||p.image_url||"",imageQuery:[p.name||source!.name,source!.brand,source!.pack_size||source!.weight,source!.product_variant,source!.packaging_type,"product packaging"].filter(Boolean).join(" "), imageResults:[],imageMessage:"",searching:false,savingImage:false, };
+        const source=selected.find(r=>sameIdentity(r,p)&&normalize(r.source_company||"")===normalize(p.source_company||"")&&normalize(r.source_sku||"")===normalize(p.source_sku||""))
+          ||selected.find(r=>sameIdentity(r,p));
+        return { ...source!,id:p.id,name:p.name||source!.name,brand:p.brand||"",category_id:p.category_id||"",mrp:p.mrp==null?(source!.mrp||""):String(p.mrp),imageUrl:source!.imageUrl||p.image_url||"",imageQuery:[p.name||source!.name,source!.brand,source!.pack_size||source!.weight,source!.product_variant,source!.packaging_type,"product packaging"].filter(Boolean).join(" "), imageResults:[],imageMessage:"",searching:false,savingImage:false, };
       });
       for (const product of insertedRows) {
         const alias = String(product.name || "").trim();
@@ -269,7 +342,7 @@ export default function SmartCatalogueImport() {
         {[["Products found",rows.length,"text-slate-900"],["New products",rows.filter(x=>x.status==="New").length,"text-blue-700"],["Existing / duplicates",rows.filter(x=>x.status==="Duplicate").length,"text-emerald-700"],["Needs review",rows.filter(x=>x.status==="Needs Review").length,"text-red-700"]].map(([label,value,color])=><div key={String(label)} className="rounded-xl border bg-white p-4"><div className="text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</div><div className={`mt-1 text-2xl font-bold ${color}`}>{value}</div></div>)}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-slate-500">Review the product identity fields before adding them to the shared catalogue. Vendor prices and inventory are ignored.</p><div className="flex gap-2"><button onClick={()=>{setRows([]);setStage("upload");}} className="rounded-lg border px-4 py-2 text-sm">Cancel</button><button disabled={!selectedCount||busy} onClick={()=>void importSelected()} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><Save size={15} className="inline mr-1"/> Import selected ({selectedCount})</button></div></div>
-      <div className="overflow-x-auto rounded-xl border bg-white shadow-sm"><table className="w-full min-w-[1480px] border-collapse"><thead className="bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500"><tr><th className="p-3 w-10"><input type="checkbox" checked={rows.filter(r=>r.status==="New").every(r=>r.selected)} onChange={e=>setRows(a=>a.map(r=>({...r,selected:r.status==="New"?e.target.checked:false})))}/></th>{["Product name","Brand","Category","Pack size","Packaging","Product variant","Barcode","Manufacturer","Google Images","Status"].map(x=><th key={x} className="p-3">{x}</th>)}</tr></thead><tbody>{rows.map(row=><tr key={row.key} className="border-t text-sm"><td className="p-3"><input type="checkbox" checked={row.selected} disabled={row.status!=="New"} onChange={e=>updateRow(row.key,{selected:e.target.checked})}/></td><td className="p-2 align-top"><textarea rows={Math.max(2,Math.min(5,Math.ceil(row.name.length/48)))} value={row.name} title={row.name} onChange={e=>updateRow(row.key,{name:e.target.value})} className="w-[440px] min-w-[440px] resize-y whitespace-pre-wrap break-words rounded-lg border bg-slate-50 px-3 py-2 leading-5"/></td><td className="p-2"><input value={row.brand} onChange={e=>updateRow(row.key,{brand:e.target.value})} className="w-36 rounded-lg border bg-slate-50 px-2 py-2"/></td><td className="p-2"><select value={row.category_id} onChange={e=>updateRow(row.key,{category_id:e.target.value})} className="w-40 rounded-lg border bg-slate-50 px-2 py-2"><option value="">Uncategorised</option>{categories.map(cat=><option key={cat.id} value={cat.id}>{cat.name}</option>)}</select></td><td className="p-2"><input value={row.pack_size} onChange={e=>updateRow(row.key,{pack_size:e.target.value,weight:e.target.value})} className="w-28 rounded-lg border bg-slate-50 px-2 py-2"/></td><td className="p-2"><input value={row.packaging_type} onChange={e=>updateRow(row.key,{packaging_type:e.target.value})} className="w-28 rounded-lg border bg-slate-50 px-2 py-2"/></td><td className="p-2"><input value={row.product_variant} onChange={e=>updateRow(row.key,{product_variant:e.target.value})} className="w-32 rounded-lg border bg-slate-50 px-2 py-2"/></td><td className="p-2"><input value={row.barcode} onChange={e=>updateRow(row.key,{barcode:e.target.value})} className="w-36 rounded-lg border bg-slate-50 px-2 py-2"/></td><td className="p-2"><input value={row.manufacturer} onChange={e=>updateRow(row.key,{manufacturer:e.target.value})} className="w-36 rounded-lg border bg-slate-50 px-2 py-2"/></td><td className="p-3"><a href={"https://www.google.com/search?tbm=isch&q="+encodeURIComponent(row.name.trim()+" "+row.brand.trim()+" product packaging")} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-xs font-semibold text-emerald-700"><Search size={13}/> Search</a></td><td className="p-3"><span className={`rounded-full px-2 py-1 text-xs font-semibold ${row.status==="New"?"bg-blue-50 text-blue-700":"bg-slate-100 text-slate-600"}`}>{row.status}</span></td></tr>)}</tbody></table></div>
+      <div className="overflow-x-auto rounded-xl border bg-white shadow-sm"><table className="w-full min-w-[1480px] border-collapse"><thead className="bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500"><tr><th className="p-3 w-10"><input type="checkbox" checked={rows.filter(r=>r.status==="New").every(r=>r.selected)} onChange={e=>setRows(a=>a.map(r=>({...r,selected:r.status==="New"?e.target.checked:false})))}/></th>{["Product name","Brand","Category","Pack size","Packaging","Product variant","Barcode","Manufacturer","Google Images","Status"].map(x=><th key={x} className="p-3">{x}</th>)}</tr></thead><tbody>{rows.map(row=><tr key={row.key} className="border-t text-sm"><td className="p-3"><input type="checkbox" checked={row.selected} disabled={row.status!=="New"} onChange={e=>updateRow(row.key,{selected:e.target.checked})}/></td><td className="p-2 align-top"><textarea rows={Math.max(2,Math.min(5,Math.ceil(row.name.length/48)))} value={row.name} title={row.name} onChange={e=>updateRow(row.key,{name:e.target.value})} className="w-[440px] min-w-[440px] resize-y whitespace-pre-wrap break-words rounded-lg border bg-slate-50 px-3 py-2 leading-5"/></td><td className="p-2"><input value={row.brand} onChange={e=>updateRow(row.key,{brand:e.target.value})} className="w-36 rounded-lg border bg-slate-50 px-2 py-2"/></td><td className="p-2"><select value={row.category_id} onChange={e=>updateRow(row.key,{category_id:e.target.value})} className="w-40 rounded-lg border bg-slate-50 px-2 py-2"><option value="">Uncategorised</option>{categories.map(cat=><option key={cat.id} value={cat.id}>{cat.label}</option>)}</select></td><td className="p-2"><input value={row.pack_size} onChange={e=>updateRow(row.key,{pack_size:e.target.value,weight:e.target.value})} className="w-28 rounded-lg border bg-slate-50 px-2 py-2"/></td><td className="p-2"><input value={row.packaging_type} onChange={e=>updateRow(row.key,{packaging_type:e.target.value})} className="w-28 rounded-lg border bg-slate-50 px-2 py-2"/></td><td className="p-2"><input value={row.product_variant} onChange={e=>updateRow(row.key,{product_variant:e.target.value})} className="w-32 rounded-lg border bg-slate-50 px-2 py-2"/></td><td className="p-2"><input value={row.barcode} onChange={e=>updateRow(row.key,{barcode:e.target.value})} className="w-36 rounded-lg border bg-slate-50 px-2 py-2"/></td><td className="p-2"><input value={row.manufacturer} onChange={e=>updateRow(row.key,{manufacturer:e.target.value})} className="w-36 rounded-lg border bg-slate-50 px-2 py-2"/></td><td className="p-3"><a href={"https://www.google.com/search?tbm=isch&q="+encodeURIComponent(row.name.trim()+" "+row.brand.trim()+" product packaging")} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-xs font-semibold text-emerald-700"><Search size={13}/> Search</a></td><td className="p-3"><span className={`rounded-full px-2 py-1 text-xs font-semibold ${row.status==="New"?"bg-blue-50 text-blue-700":"bg-slate-100 text-slate-600"}`}>{row.status}</span></td></tr>)}</tbody></table></div>
     </>}
     {stage==="images"&&<>
             <div className="sticky top-0 z-20 -mx-1 flex justify-end border-b border-slate-200 bg-white/95 px-1 py-3 backdrop-blur"><button onClick={()=>{setRows([]);setStage("upload");setNotice("Catalogue import and image review complete. Upload another CSV when ready.");}} className="rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm">Finish</button></div>
