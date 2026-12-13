@@ -24,7 +24,7 @@ export default function ProductCatalogue() {
   const [companyFilter,setCompanyFilter] = useState("");
   const [brandFilter,setBrandFilter] = useState("");
   const [statusFilter,setStatusFilter] = useState("");
-  const [filterOptions,setFilterOptions] = useState<{companies:string[];brands:string[]}>({companies:[],brands:[]});
+  const [filterOptions,setFilterOptions] = useState<{companies:string[];brands:string[];brandsByCompany:Record<string,string[]>}>({companies:[],brands:[],brandsByCompany:{}});
   const [loading,setLoading] = useState(false);
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
@@ -65,7 +65,7 @@ export default function ProductCatalogue() {
   },[query,categoryFilter,subcategoryFilter,companyFilter,brandFilter,statusFilter,page,categories]);
   useEffect(()=>{void load();},[load]);
   useEffect(()=>{(async()=>{const {data,error}=await supabase.from("product_categories").select("id,name,parent_id").eq("status","active").order("name");if(error){setError(error.message);return;}setCategories(data||[]);})();},[]);
-  useEffect(()=>{(async()=>{try{const companies=new Set<string>();const brands=new Set<string>();let from=0;const size=1000;while(true){const {data,error}=await supabase.from("universal_products").select("manufacturer,brand").range(from,from+size-1);if(error)throw error;(data||[]).forEach((row:any)=>{if(row.manufacturer?.trim())companies.add(row.manufacturer.trim());if(row.brand?.trim())brands.add(row.brand.trim());});if(!data||data.length<size)break;from+=size;}setFilterOptions({companies:[...companies].sort((a,b)=>a.localeCompare(b)),brands:[...brands].sort((a,b)=>a.localeCompare(b))});}catch(e:any){setError(e?.message||"Could not load catalogue filter options.");}})();},[]);
+  useEffect(()=>{(async()=>{try{const companies=new Set<string>();const brands=new Set<string>();const brandsByCompany:Record<string,Set<string>>={};let from=0;const size=1000;while(true){const {data,error}=await supabase.from("universal_products").select("manufacturer,brand").range(from,from+size-1);if(error)throw error;(data||[]).forEach((row:any)=>{const company=row.manufacturer?.trim();const brand=row.brand?.trim();if(company){companies.add(company);if(brand){brandsByCompany[company]??=new Set<string>();brandsByCompany[company].add(brand);}}if(brand)brands.add(brand);});if(!data||data.length<size)break;from+=size;}setFilterOptions({companies:[...companies].sort((a,b)=>a.localeCompare(b)),brands:[...brands].sort((a,b)=>a.localeCompare(b)),brandsByCompany:Object.fromEntries(Object.entries(brandsByCompany).map(([company,values])=>[company,[...values].sort((a,b)=>a.localeCompare(b))]))});}catch(e:any){setError(e?.message||"Could not load catalogue filter options.");}})();},[]);
 
   const startEdit = (product:MasterProduct) => {
     editingIdRef.current=product.id;
@@ -219,7 +219,7 @@ export default function ProductCatalogue() {
     <div className="flex flex-wrap gap-2">
       <div className="relative min-w-[220px] flex-1"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={query} onChange={e=>{setPage(0);setQuery(e.target.value);}} placeholder="Search product name, brand or barcode…" className={inputClass+" pl-9"}/></div>
       <div className="relative min-w-[180px]"><Filter size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><select value={companyFilter} onChange={e=>{setPage(0);setCompanyFilter(e.target.value);setBrandFilter("");}} className={inputClass+" pl-9"}><option value="">All companies</option>{filterOptions.companies.map(company=><option key={company} value={company}>{company}</option>)}</select></div>
-      <select value={brandFilter} onChange={e=>{setPage(0);setBrandFilter(e.target.value);}} className={inputClass+" min-w-[160px]"}><option value="">All brands</option>{filterOptions.brands.filter(brand=>!companyFilter||products.some(p=>p.manufacturer===companyFilter&&p.brand===brand)).map(brand=><option key={brand} value={brand}>{brand}</option>)}</select>
+      <select value={brandFilter} onChange={e=>{setPage(0);setBrandFilter(e.target.value);}} className={inputClass+" min-w-[160px]"}><option value="">All brands</option>{(companyFilter?(filterOptions.brandsByCompany[companyFilter]||[]):filterOptions.brands).map(brand=><option key={brand} value={brand}>{brand}</option>)}</select>
       <select value={categoryFilter} onChange={e=>{setPage(0);setCategoryFilter(e.target.value);setSubcategoryFilter("");}} className={inputClass+" min-w-[160px]"}><option value="">All categories</option>{categories.filter(c=>!c.parent_id).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
       <select value={subcategoryFilter} onChange={e=>{setPage(0);setSubcategoryFilter(e.target.value);}} className={inputClass+" min-w-[160px]"} disabled={!categoryFilter}><option value="">All subcategories</option>{categories.filter(c=>c.parent_id===categoryFilter).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
       <select value={statusFilter} onChange={e=>{setPage(0);setStatusFilter(e.target.value);}} className={inputClass+" min-w-[130px]"}><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
