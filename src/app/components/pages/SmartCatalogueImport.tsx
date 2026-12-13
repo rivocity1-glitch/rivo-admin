@@ -379,7 +379,14 @@ export default function SmartCatalogueImport() {
         const chunk=aliasesToInsert.slice(offset,offset+500);
         setNotice(`Saving product aliases: ${Math.min(offset+chunk.length,aliasesToInsert.length)} of ${aliasesToInsert.length}…`);
         const {error:aliasInsertError}=await supabase.from("universal_product_aliases").insert(chunk);
-        if(aliasInsertError&&aliasInsertError.code!=="23505")throw aliasInsertError;
+        if(aliasInsertError?.code==="23505"){
+          // A concurrent import may have inserted one of these aliases after the
+          // bulk read. Fall back per-row so one conflict cannot discard the batch.
+          for(const aliasRow of chunk){
+            const {error}=await supabase.from("universal_product_aliases").insert(aliasRow);
+            if(error&&error.code!=="23505")throw error;
+          }
+        }else if(aliasInsertError)throw aliasInsertError;
       }
       setRows(insertedRows);setStage("images");setNotice(`Created ${result?.created||insertedRows.length} master products; ${result?.existing||0} matched existing products; ${result?.needs_review||0} need review. Add images to newly created products.`);
     }catch(e:any){setError(e?.message||"Product import failed.");}
