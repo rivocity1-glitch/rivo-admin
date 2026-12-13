@@ -146,11 +146,13 @@ async function authorizeRole(role: CallerRole, authUserId: string) {
   const table = role === "vendor" ? "vendors" : role === "customer" ? "customers" : "admin_users";
   const { data, error } = await supabaseAdmin
     .from(table)
-    .select(role === "admin" ? "id, role" : "id")
+    .select(role === "admin" ? "id, role, is_active" : "id")
     .eq("auth_user_id", authUserId)
     .maybeSingle();
   if (error) throw new Error(`Unable to verify ${role} account.`);
-  if (role === "admin") return data?.role === "super_admin";
+  // Keep the same active-super-admin requirement used by the Admin app.
+  // A stale or disabled admin_users row must never authorize proxy access.
+  if (role === "admin") return data?.role === "super_admin" && data?.is_active === true;
   return Boolean(data);
 }
 
