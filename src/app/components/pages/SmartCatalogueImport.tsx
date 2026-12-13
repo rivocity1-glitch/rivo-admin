@@ -6,9 +6,9 @@ import ProductMatchingReview from "./ProductMatchingReview";
 import VendorCatalogueRequests from "./VendorCatalogueRequests";
 
 type ProductRow = {
-  key: string; id?: string; name: string; brand: string; category_id: string; source_company: string; source_sku: string; source_subcategory: string;
+  key: string; id?: string; name: string; brand: string; category: string; category_id: string; source_company: string; source_sku: string; source_subcategory: string;
   barcode: string; manufacturer: string; weight: string; unit: string; description: string; product_variant: string; packaging_type: string; pack_size: string;
-  selected: boolean; status: "New" | "Duplicate" | "Needs Review"; reviewReason?: "category" | "barcode" | "source_sku"; exactIdentityMatch?: boolean;
+  selected: boolean; status: "New" | "Duplicate" | "Needs Review"; reviewReason?: string; exactIdentityMatch?: boolean;
   imageUrl: string; imageQuery: string; imageResults: ImageResult[]; imageMessage: string;
   searching: boolean; savingImage: boolean;
 };
