@@ -7,7 +7,7 @@ import VendorCatalogueRequests from "./VendorCatalogueRequests";
 import MasterCatalogueReview from "./MasterCatalogueReview";
 
 type ProductRow = {
-  key: string; id?: string; name: string; brand: string; category: string; category_id: string; source_company: string; source_sku: string; source_subcategory: string;
+  key: string; id?: string; sourceRowNumber?: number; name: string; brand: string; category: string; category_id: string; source_company: string; source_sku: string; source_subcategory: string;
   barcode: string; manufacturer: string; weight: string; unit: string; description: string; product_variant: string; packaging_type: string; pack_size: string; mrp: string;
   selected: boolean; status: "New" | "Duplicate" | "Needs Review"; reviewReason?: string; exactIdentityMatch?: boolean;
   imageUrl: string; imageQuery: string; imageResults: ImageResult[]; imageMessage: string;
@@ -277,7 +277,7 @@ export default function SmartCatalogueImport() {
       }
       const mapped=records.map((r,i)=>{
         const cat=inferCategory(r);
-        return {...r,key:`csv-${Date.now()}-${i}`,category_id:cat?.id||resolvedCategoryByIndex.get(i)||"",selected:true,status:"New" as const,imageUrl:"",imageQuery:[r.name,r.brand,r.pack_size||r.weight,r.product_variant,r.packaging_type,"product packaging"].filter(Boolean).join(" "),imageResults:[],imageMessage:"",searching:false,savingImage:false,};
+        return {...r,key:`csv-${Date.now()}-${i}`,sourceRowNumber:r.line,category_id:cat?.id||resolvedCategoryByIndex.get(i)||"",selected:true,status:"New" as const,imageUrl:"",imageQuery:[r.name,r.brand,r.pack_size||r.weight,r.product_variant,r.packaging_type,"product packaging"].filter(Boolean).join(" "),imageResults:[],imageMessage:"",searching:false,savingImage:false,};
       });
       const identity=(p:any)=>({name:normalize(p.name||""),brand:normalize(p.brand||""),pack:normalize(p.pack_size||p.weight||""),unit:normalize(p.unit||""),variant:normalize(p.product_variant||""),packaging:normalize(p.packaging_type||"")});
       const sameIdentity=(a:any,b:any)=>{const x=identity(a),y=identity(b);return x.name===y.name&&x.brand===y.brand&&x.pack===y.pack&&x.unit===y.unit&&x.variant===y.variant&&x.packaging===y.packaging;};
@@ -309,9 +309,24 @@ export default function SmartCatalogueImport() {
   const updateRow=(key:string,patch:Partial<ProductRow>)=>setRows(current=>current.map(row=>row.key===key?{...row,...patch}:row));
   const importSelected=async()=>{
     const selected=rows.filter(r=>r.selected&&r.status==="New");
-    if(!selected.length){setError("Select at least one new product.");return;}
+    const reviewRows=rows.filter(r=>r.status==="Needs Review");
+    if(!selected.length&&!reviewRows.length){setError("There are no selected products or review rows to save.");return;}
     setBusy(true);setError("");setNotice("");
     try{
+      if(reviewRows.length){
+        const reviewPayload=reviewRows.map(r=>{
+          const sourceFingerprint=[fileName,String(r.sourceRowNumber||""),r.source_company,r.source_sku,r.barcode,r.name,r.brand,r.pack_size||r.weight].map(v=>normalize(String(v||""))).join("|");
+          const reason=r.reviewReason==="category"?"Category could not be resolved to an active leaf category":r.reviewReason==="source_sku"?"Company SKU conflicts with an existing product identity":r.reviewReason==="barcode"?"Barcode conflicts with an existing product identity":"Identity or category requires admin review";
+          return {source_fingerprint:sourceFingerprint,source_file:fileName||null,source_row_number:r.sourceRowNumber||null,product_name:r.name,brand:r.brand||null,source_company:r.source_company||null,source_sku:r.source_sku||null,reason,payload:{name:r.name,brand:r.brand,category:r.category,category_id:r.category_id,source_company:r.source_company,source_sku:r.source_sku,source_subcategory:r.source_subcategory,barcode:r.barcode,manufacturer:r.manufacturer,weight:r.weight,pack_size:r.pack_size,unit:r.unit,product_variant:r.product_variant,packaging_type:r.packaging_type,mrp:r.mrp,description:r.description}};
+        });
+        const {error:queueError}=await supabase.from("catalogue_import_review_queue").upsert(reviewPayload,{onConflict:"source_fingerprint"});
+        if(queueError)throw new Error("Could not save Needs Review rows to the persistent catalogue review queue: "+queueError.message);
+      }
+      if(!selected.length){
+        setRows([]);setStage("upload");
+        setNotice("Saved "+reviewRows.length+" rows to Catalogue Review. Open the Catalogue Review tab to inspect them.");
+        return;
+      }
       const payload=selected.map(r=>({name:r.name.trim(),brand:r.brand.trim()||null,category_id:r.category_id||null,barcode:r.barcode.trim()||null,manufacturer:r.manufacturer.trim()||null,weight:r.weight.trim()||r.pack_size.trim()||null,pack_size:r.pack_size.trim()||r.weight.trim()||null,product_variant:r.product_variant.trim()||null,packaging_type:r.packaging_type.trim()||null,unit:r.unit.trim()||null,description:r.description.trim()||null,source_company:r.source_company.trim()||null,source_sku:r.source_sku.trim()||null,source_subcategory:r.source_subcategory.trim()||null,category:r.category.trim()||null,mrp:r.mrp.trim()&&Number.isFinite(Number(r.mrp.replace(/[₹,\s]/g,"")))?Number(r.mrp.replace(/[₹,\s]/g,"")):null}));
       // Import in small committed transactions. The database performs identity
       // matching and family synchronization per row; sending an entire CSV in one
