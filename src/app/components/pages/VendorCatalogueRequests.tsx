@@ -35,6 +35,19 @@ const norm = (value: unknown) => String(value ?? "").normalize("NFKD").toLowerCa
 const pack = (row: {pack_size?: string | null; weight?: string | null}) => norm(row.pack_size || row.weight);
 const same = (a: unknown,b: unknown) => norm(a) === norm(b);
 
+async function fetchAllPages<T>(buildQuery: () => any): Promise<T[]> {
+  const rows: T[] = [];
+  const pageSize = 1000;
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await buildQuery().range(from, from + pageSize - 1);
+    if (error) throw error;
+    const page = (data || []) as T[];
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return rows;
+}
+
 function exactCandidate(row: RequestRow, master: Master): boolean {
   const rowBarcode = String(row.barcode || "").replace(/\D/g, "");
   const masterBarcode = String(master.barcode || "").replace(/\D/g, "");
@@ -84,16 +97,15 @@ export default function VendorCatalogueRequests() {
   const load = useCallback(async () => {
     setLoading(true); setNotice("");
     try {
-      const [requestResult, masterResult] = await Promise.all([
+      const [requestResult, masterRows] = await Promise.all([
         supabase.rpc("admin_list_vendor_catalogue_match_requests"),
-        supabase.from("universal_products")
+        fetchAllPages<Master>(() => supabase.from("universal_products")
           .select("id,name,brand,barcode,weight,pack_size,unit,product_variant,packaging_type,source_catalogue_id")
-          .order("name").limit(5000)
+          .order("id"))
       ]);
       if (requestResult.error) throw requestResult.error;
-      if (masterResult.error) throw masterResult.error;
       setRequests((requestResult.data || []) as RequestRow[]);
-      setMasters((masterResult.data || []) as Master[]);
+      setMasters(masterRows);
     } catch (error: any) {
       setNotice(error?.message || "Could not load vendor catalogue requests. Apply the vendor catalogue review migration first.");
     } finally { setLoading(false); }
