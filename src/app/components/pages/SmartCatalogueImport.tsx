@@ -369,22 +369,26 @@ export default function SmartCatalogueImport() {
         const alias=String(product.name||"").trim();
         return !!alias && insertedRows.filter(other=>normalize(other.name)===normalize(product.name)).length===1;
       });
-      const normalizedAliases=[...new Set(aliasCandidates.map(product=>normalize(String(product.name||""))))];
       const existingAliasNames=new Set<string>();
-      // This is a GET request with aliases encoded in the URL. Keep the
-      // lookup chunks small: long product names can exceed URL/request limits.
-      const aliasLookupChunkSize=20;
-      for(let offset=0;offset<normalizedAliases.length;offset+=aliasLookupChunkSize){
-        const chunk=normalizedAliases.slice(offset,offset+aliasLookupChunkSize);
-        const {data,error:aliasReadError}=await supabase.from("universal_product_aliases").select("normalized_alias").in("normalized_alias",chunk);
+      const existingAliasKeys=new Set<string>();
+      // Read current aliases and mirror the database lower(trim(alias)) unique index.
+      for(let from=0;;from+=1000){
+        const {data,error:aliasReadError}=await supabase.from("universal_product_aliases").select("alias,normalized_alias").range(from,from+999);
         if(aliasReadError)throw aliasReadError;
-        for(const row of data||[])if(row.normalized_alias)existingAliasNames.add(String(row.normalized_alias));
+        const page=data||[];
+        for(const row of page){
+          if(row.normalized_alias)existingAliasNames.add(String(row.normalized_alias));
+          if(row.alias)existingAliasKeys.add(String(row.alias).trim().toLowerCase());
+        }
+        if(page.length<1000)break;
       }
       const aliasesToInsert=aliasCandidates.flatMap(product=>{
         const alias=String(product.name||"").trim();
         const clean=normalize(alias);
-        if(existingAliasNames.has(clean))return [];
+        const uniqueKey=alias.trim().toLowerCase();
+        if(existingAliasNames.has(clean)||existingAliasKeys.has(uniqueKey))return [];
         existingAliasNames.add(clean);
+        existingAliasKeys.add(uniqueKey);
         return [{
           universal_product_id:product.id,alias,alias_name:alias,normalized_alias:clean,
           brand_normalized:normalize(product.brand||""),pack_normalized:normalize(product.pack_size||product.weight||""),
