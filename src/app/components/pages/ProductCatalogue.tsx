@@ -3,7 +3,7 @@ import { Search, Plus, Pencil, ExternalLink, Save, RefreshCw, X, Image as ImageI
 import { supabase } from "../../../lib/supabase";
 import ProductFamilies from "./ProductFamilies";
 
-type Category = { id: string; name: string };
+type Category = { id: string; name: string; parent_id: string | null };
 type MasterProduct = {
   id: string; name: string; brand: string | null; barcode: string | null;
   category_id: string | null; pack_size: string | null; product_variant: string | null; packaging_type: string | null;
@@ -20,6 +20,11 @@ export default function ProductCatalogue() {
   const [categories,setCategories] = useState<Category[]>([]);
   const [query,setQuery] = useState("");
   const [categoryFilter,setCategoryFilter] = useState("");
+  const [subcategoryFilter,setSubcategoryFilter] = useState("");
+  const [companyFilter,setCompanyFilter] = useState("");
+  const [brandFilter,setBrandFilter] = useState("");
+  const [statusFilter,setStatusFilter] = useState("");
+  const [filterOptions,setFilterOptions] = useState<{companies:string[];brands:string[]}>({companies:[],brands:[]});
   const [loading,setLoading] = useState(false);
   const [error,setError] = useState("");
   const [notice,setNotice] = useState("");
@@ -43,16 +48,24 @@ export default function ProductCatalogue() {
         .select("id,name,brand,barcode,category_id,pack_size,product_variant,packaging_type,unit,weight,manufacturer,description,image_url,status",{count:"exact"})
         .order("name").range(page*pageSize,(page+1)*pageSize-1);
       if(query.trim()) request = request.or(`name.ilike.%${query.trim()}%,brand.ilike.%${query.trim()}%,barcode.ilike.%${query.trim()}%`);
-      if(categoryFilter) request = request.eq("category_id",categoryFilter);
+      if(companyFilter) request = request.eq("manufacturer",companyFilter);
+      if(brandFilter) request = request.eq("brand",brandFilter);
+      if(statusFilter) request = request.eq("status",statusFilter);
+      if(subcategoryFilter) request = request.eq("category_id",subcategoryFilter);
+      else if(categoryFilter) {
+        const childIds = categories.filter(category => category.parent_id === categoryFilter).map(category => category.id);
+        request = childIds.length ? request.in("category_id", childIds) : request.eq("category_id", categoryFilter);
+      }
       const {data,error,count} = await request;
       if(error) throw error;
       setProducts((data||[]) as MasterProduct[]); setTotal(count||0);
       setSelected([]);
     } catch(e:any) { setError(e?.message||"Could not load master products."); }
     finally { setLoading(false); }
-  },[query,categoryFilter,page]);
+  },[query,categoryFilter,subcategoryFilter,companyFilter,brandFilter,statusFilter,page,categories]);
   useEffect(()=>{void load();},[load]);
-  useEffect(()=>{(async()=>{const {data,error}=await supabase.from("product_categories").select("id,name").eq("status","active").not("parent_id","is",null).order("name");if(error){setError(error.message);return;}setCategories(data||[]);})();},[]);
+  useEffect(()=>{(async()=>{const {data,error}=await supabase.from("product_categories").select("id,name,parent_id").eq("status","active").order("name");if(error){setError(error.message);return;}setCategories(data||[]);})();},[]);
+  useEffect(()=>{(async()=>{try{const companies=new Set<string>();const brands=new Set<string>();let from=0;const size=1000;while(true){const {data,error}=await supabase.from("universal_products").select("manufacturer,brand").range(from,from+size-1);if(error)throw error;(data||[]).forEach((row:any)=>{if(row.manufacturer?.trim())companies.add(row.manufacturer.trim());if(row.brand?.trim())brands.add(row.brand.trim());});if(!data||data.length<size)break;from+=size;}setFilterOptions({companies:[...companies].sort((a,b)=>a.localeCompare(b)),brands:[...brands].sort((a,b)=>a.localeCompare(b))});}catch(e:any){setError(e?.message||"Could not load catalogue filter options.");}})();},[]);
 
   const startEdit = (product:MasterProduct) => {
     editingIdRef.current=product.id;
@@ -155,13 +168,17 @@ export default function ProductCatalogue() {
       while(true){
         let request=supabase.from("universal_products").select("id").order("name").range(from,from+batchSize-1);
         if(query.trim())request=request.or(`name.ilike.%${query.trim()}%,brand.ilike.%${query.trim()}%,barcode.ilike.%${query.trim()}%`);
-        if(categoryFilter)request=request.eq("category_id",categoryFilter);
+        if(companyFilter)request=request.eq("manufacturer",companyFilter);
+        if(brandFilter)request=request.eq("brand",brandFilter);
+        if(statusFilter)request=request.eq("status",statusFilter);
+        if(subcategoryFilter)request=request.eq("category_id",subcategoryFilter);
+        else if(categoryFilter){const childIds=categories.filter(category=>category.parent_id===categoryFilter).map(category=>category.id);request=childIds.length?request.in("category_id",childIds):request.eq("category_id",categoryFilter);}
         const {data,error}=await request;if(error)throw error;
         ids.push(...(data||[]).map((item:any)=>item.id));
         if(!data||data.length<batchSize)break;
         from+=batchSize;
       }
-      setSelected(ids);setNotice(`Selected all ${ids.length} products matching the current search and category filter.`);
+      setSelected(ids);setNotice(`Selected all ${ids.length} products matching the current filters.`);
     }catch(e:any){setError(e?.message||"Could not select all matching products.");}
     finally{setLoading(false);}
   };
@@ -201,7 +218,12 @@ export default function ProductCatalogue() {
     </div>
     <div className="flex flex-wrap gap-2">
       <div className="relative min-w-[220px] flex-1"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={query} onChange={e=>{setPage(0);setQuery(e.target.value);}} placeholder="Search product name, brand or barcode…" className={inputClass+" pl-9"}/></div>
-      <div className="relative min-w-[200px]"><Filter size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><select value={categoryFilter} onChange={e=>{setPage(0);setCategoryFilter(e.target.value);}} className={inputClass+" pl-9"}><option value="">All categories</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+      <div className="relative min-w-[180px]"><Filter size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><select value={companyFilter} onChange={e=>{setPage(0);setCompanyFilter(e.target.value);setBrandFilter("");}} className={inputClass+" pl-9"}><option value="">All companies</option>{filterOptions.companies.map(company=><option key={company} value={company}>{company}</option>)}</select></div>
+      <select value={brandFilter} onChange={e=>{setPage(0);setBrandFilter(e.target.value);}} className={inputClass+" min-w-[160px]"}><option value="">All brands</option>{filterOptions.brands.filter(brand=>!companyFilter||products.some(p=>p.manufacturer===companyFilter&&p.brand===brand)).map(brand=><option key={brand} value={brand}>{brand}</option>)}</select>
+      <select value={categoryFilter} onChange={e=>{setPage(0);setCategoryFilter(e.target.value);setSubcategoryFilter("");}} className={inputClass+" min-w-[160px]"}><option value="">All categories</option>{categories.filter(c=>!c.parent_id).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
+      <select value={subcategoryFilter} onChange={e=>{setPage(0);setSubcategoryFilter(e.target.value);}} className={inputClass+" min-w-[160px]"} disabled={!categoryFilter}><option value="">All subcategories</option>{categories.filter(c=>c.parent_id===categoryFilter).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
+      <select value={statusFilter} onChange={e=>{setPage(0);setStatusFilter(e.target.value);}} className={inputClass+" min-w-[130px]"}><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
+      <button onClick={()=>{setQuery("");setCompanyFilter("");setBrandFilter("");setCategoryFilter("");setSubcategoryFilter("");setStatusFilter("");setPage(0);}} className="rounded-lg border bg-white px-3 text-xs font-semibold text-slate-600">Clear filters</button>
       <button onClick={()=>void load()} className="rounded-lg border bg-white px-3 text-slate-600" title="Refresh"><RefreshCw size={16}/></button>
     </div>
     {error&&<div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
