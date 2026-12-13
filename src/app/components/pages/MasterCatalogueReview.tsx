@@ -12,6 +12,17 @@ type ReviewProduct = {
 type Category = {id:string;name:string;parent_id:string|null};
 type ImportReviewRow = {id:string;product_name:string;brand:string|null;source_company:string|null;source_sku:string|null;source_file:string|null;source_row_number:number|null;reason:string;payload:any;review_status:string;created_at:string};
 const PAGE_SIZE=500;
+function norm(value:any){return String(value||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();}
+function getReviewSuggestion(item:ImportReviewRow,draft:any,categories:Category[]){
+ const reason=String(item.reason||"").toLowerCase();
+ const sourceCategory=String(draft.source_subcategory||draft.category||"").trim();
+ const categoryTokens=norm(sourceCategory);
+ const suggestedCategory=categoryTokens?categories.find(cat=>norm(cat.name)===categoryTokens)||categories.find(cat=>norm(cat.name).includes(categoryTokens)||categoryTokens.includes(norm(cat.name))):undefined;
+ if(reason.includes("category"))return {title:"Assign a valid leaf category",detail:suggestedCategory?"The source category \""+sourceCategory+"\" closely matches \""+suggestedCategory.name+"\". Apply it, then save the product.":"No confident category match was found for \""+(sourceCategory||"blank source category")+"\". Choose the closest active leaf category from the category field.",categoryId:suggestedCategory?.id,canApply:!!suggestedCategory};
+ if(reason.includes("sku"))return {title:"Resolve the company SKU conflict",detail:"This company SKU is already attached to a different product identity. Compare the existing product with this CSV row. If the CSV SKU is wrong, correct the SKU. If the SKU is right, edit the name, pack size, variant or packaging so the row accurately describes the product already assigned to that SKU.",canApply:false};
+ if(reason.includes("barcode"))return {title:"Resolve the barcode conflict",detail:"This barcode is already assigned to a different product identity. Verify the barcode against the product packaging. Correct it only if the CSV value is wrong; otherwise correct the product name, brand, pack size, unit, variant or packaging to match the scanned item.",canApply:false};
+ return {title:"Check product identity fields",detail:"Compare the product name, brand, pack size, unit, variant and packaging with the physical product or official brand catalogue. Correct only fields that are inaccurate, then save again.",canApply:false};
+}
 
 export default function MasterCatalogueReview(){
  const [rows,setRows]=useState<ReviewProduct[]>([]);
@@ -68,6 +79,7 @@ export default function MasterCatalogueReview(){
     const setField=(key:string,value:any)=>setImportEdits(v=>({...v,[item.id]:{...(v[item.id]||{}),[key]:value}}));
     return <div key={item.id} className="space-y-3 py-4">
      <div><p className="font-semibold text-sm">{item.product_name}</p><p className="text-xs text-slate-500">{item.brand||"Brand missing"} · {item.source_company||"Company missing"} · SKU {item.source_sku||"—"}</p><p className="mt-1 text-xs text-amber-800">{item.reason}</p><p className="text-[11px] text-slate-400">{item.source_file||"CSV"} · Row {item.source_row_number||"—"}</p></div>
+     {(()=>{const suggestion=getReviewSuggestion(item,draft,categories);return <div className="rounded-lg border border-blue-200 bg-blue-50 p-3"><p className="text-sm font-semibold text-blue-950">Suggested fix: {suggestion.title}</p><p className="mt-1 text-xs leading-5 text-blue-900">{suggestion.detail}</p>{suggestion.canApply&&suggestion.categoryId&&<button type="button" onClick={()=>setField("category_id",suggestion.categoryId)} className="mt-2 rounded-md border border-blue-300 bg-white px-3 py-1.5 text-xs font-semibold text-blue-800">Apply suggested category: {categories.find(x=>x.id===suggestion.categoryId)?.name}</button>}</div>;})()}
      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
       <label className="text-xs font-medium">Product name<input value={draft.name||""} onChange={e=>setField("name",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
       <label className="text-xs font-medium">Brand<input value={draft.brand||""} onChange={e=>setField("brand",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
