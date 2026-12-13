@@ -24,6 +24,7 @@ export default function MasterCatalogueReview(){
  const [notice,setNotice]=useState("");
  const [error,setError]=useState("");
  const [categoryEdits,setCategoryEdits]=useState<Record<string,string>>({});
+ const [importEdits,setImportEdits]=useState<Record<string,any>>({});
  const load=useCallback(async()=>{
   setLoading(true);setError("");
   try{
@@ -62,7 +63,49 @@ export default function MasterCatalogueReview(){
   <div className="grid gap-3 sm:grid-cols-2"><div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">Products awaiting review (loaded)</p><p className="mt-1 text-2xl font-bold">{(rows.length+importRows.length).toLocaleString()}</p></div><div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">Uncategorised / category missing</p><p className="mt-1 text-2xl font-bold text-amber-700">{rows.filter(p=>!p.category_id).length.toLocaleString()}</p></div></div>
   <div className="rounded-xl border bg-white p-4 space-y-3">
    <div><h3 className="font-semibold text-slate-900">CSV import rows awaiting review <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">{importRows.length}</span></h3><p className="mt-1 text-xs text-slate-500">These rows were flagged before import, so they are stored separately and are not yet master products.</p></div>
-   {importRows.length===0?<p className="text-sm text-slate-500">No CSV rows awaiting review.</p>:<div className="divide-y">{importRows.map(item=><div key={item.id} className="flex flex-wrap items-start gap-3 py-3"><div className="min-w-0 flex-1"><p className="font-semibold text-sm">{item.product_name}</p><p className="text-xs text-slate-500">{item.brand||"Brand missing"} · {item.source_company||"Company missing"} · SKU {item.source_sku||"—"}</p><p className="mt-1 text-xs text-amber-800">{item.reason}</p><p className="text-[11px] text-slate-400">{item.source_file||"CSV"} · Row {item.source_row_number||"—"}</p></div><div className="flex gap-2"><button disabled={busyId===item.id} onClick={async()=>{setBusyId(item.id);const {error}=await supabase.from("catalogue_import_review_queue").update({review_status:"dismissed",reviewed_at:new Date().toISOString()}).eq("id",item.id);if(error)setError(error.message);else{setImportRows(v=>v.filter(x=>x.id!==item.id));setNotice("Review row dismissed.");}setBusyId(null);}} className="rounded-lg border px-3 py-2 text-xs font-semibold text-slate-600">Dismiss</button><button disabled={busyId===item.id} onClick={async()=>{setBusyId(item.id);const {error}=await supabase.from("catalogue_import_review_queue").update({review_status:"resolved",reviewed_at:new Date().toISOString()}).eq("id",item.id);if(error)setError(error.message);else{setImportRows(v=>v.filter(x=>x.id!==item.id));setNotice("Review row marked resolved.");}setBusyId(null);}} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white">Mark resolved</button></div></div>)}</div>}
+   {importRows.length===0?<p className="text-sm text-slate-500">No CSV rows awaiting review.</p>:<div className="divide-y">{importRows.map(item=>{
+    const draft={...(item.payload||{}),...(importEdits[item.id]||{})};
+    const setField=(key:string,value:any)=>setImportEdits(v=>({...v,[item.id]:{...(v[item.id]||{}),[key]:value}}));
+    return <div key={item.id} className="space-y-3 py-4">
+     <div><p className="font-semibold text-sm">{item.product_name}</p><p className="text-xs text-slate-500">{item.brand||"Brand missing"} · {item.source_company||"Company missing"} · SKU {item.source_sku||"—"}</p><p className="mt-1 text-xs text-amber-800">{item.reason}</p><p className="text-[11px] text-slate-400">{item.source_file||"CSV"} · Row {item.source_row_number||"—"}</p></div>
+     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      <label className="text-xs font-medium">Product name<input value={draft.name||""} onChange={e=>setField("name",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+      <label className="text-xs font-medium">Brand<input value={draft.brand||""} onChange={e=>setField("brand",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+      <label className="text-xs font-medium">Manufacturer<input value={draft.manufacturer||""} onChange={e=>setField("manufacturer",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+      <label className="text-xs font-medium">Company SKU<input value={draft.source_sku||""} onChange={e=>setField("source_sku",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+      <label className="text-xs font-medium">Pack size<input value={draft.pack_size||draft.weight||""} onChange={e=>{setField("pack_size",e.target.value);setField("weight",e.target.value);}} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+      <label className="text-xs font-medium">Unit<input value={draft.unit||""} onChange={e=>setField("unit",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+      <label className="text-xs font-medium">Variant<input value={draft.product_variant||""} onChange={e=>setField("product_variant",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+      <label className="text-xs font-medium">Packaging<input value={draft.packaging_type||""} onChange={e=>setField("packaging_type",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+      <label className="text-xs font-medium">Barcode<input value={draft.barcode||""} onChange={e=>setField("barcode",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+      <label className="text-xs font-medium">MRP<input type="number" min="0" value={draft.mrp??""} onChange={e=>setField("mrp",e.target.value)} className="mt-1 h-9 w-full rounded border px-2 text-sm"/></label>
+      <label className="text-xs font-medium sm:col-span-2">Leaf category<select value={draft.category_id||""} onChange={e=>setField("category_id",e.target.value)} className="mt-1 h-9 w-full rounded border bg-white px-2 text-sm"><option value="">Select category</option>{categories.map(cat=><option key={cat.id} value={cat.id}>{parents[cat.parent_id||""]||"Other"} › {cat.name}</option>)}</select></label>
+     </div>
+     <div className="flex flex-wrap gap-2">
+      <button disabled={busyId===item.id} onClick={async()=>{
+       if(!String(draft.name||"").trim()){setError("Product name is required.");return;}
+       if(!draft.category_id){setError("Choose an active leaf category before resolving this row.");return;}
+       setBusyId(item.id);setError("");setNotice("");
+       try{
+        const rpcPayload={...draft,name:String(draft.name).trim(),brand:String(draft.brand||"").trim()||null,source_company:item.source_company,source_sku:String(draft.source_sku||"").trim()||null,category_id:draft.category_id,pack_size:String(draft.pack_size||draft.weight||"").trim()||null,weight:String(draft.pack_size||draft.weight||"").trim()||null,mrp:draft.mrp===""||draft.mrp==null?null:Number(draft.mrp)};
+        const {data,error:rpcError}=await supabase.rpc("admin_import_universal_catalogue_batch",{p_rows:[rpcPayload]});
+        if(rpcError)throw rpcError;
+        const outcome=data?.results?.[0];
+        if(!outcome||!["created","existing"].includes(outcome.action))throw new Error(outcome?.reason||"The catalogue importer still flags this row for review. Correct the identity fields and try again.");
+        if(outcome.product_id&&rpcPayload.mrp&&Number.isFinite(rpcPayload.mrp)){
+         const {error:mrpError}=await supabase.from("universal_products").update({mrp:rpcPayload.mrp}).eq("id",outcome.product_id);
+         if(mrpError)throw mrpError;
+        }
+        const {error:queueError}=await supabase.from("catalogue_import_review_queue").update({payload:rpcPayload,product_name:rpcPayload.name,brand:rpcPayload.brand,source_sku:rpcPayload.source_sku,review_status:"resolved",reviewed_at:new Date().toISOString()}).eq("id",item.id);
+        if(queueError)throw queueError;
+        setImportRows(v=>v.filter(x=>x.id!==item.id));setImportEdits(v=>{const n={...v};delete n[item.id];return n;});setNotice("Product created/matched in the master catalogue and review row resolved.");
+       }catch(e:any){setError(e?.message||"Could not resolve this catalogue row.");}
+       finally{setBusyId(null);}
+      }} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{busyId===item.id?"Saving…":"Save corrections & create/match product"}</button>
+      <button disabled={busyId===item.id} onClick={async()=>{setBusyId(item.id);const {error}=await supabase.from("catalogue_import_review_queue").update({review_status:"dismissed",reviewed_at:new Date().toISOString()}).eq("id",item.id);if(error)setError(error.message);else{setImportRows(v=>v.filter(x=>x.id!==item.id));setNotice("Review row dismissed without importing.");}setBusyId(null);}} className="rounded-lg border px-3 py-2 text-xs font-semibold text-slate-600">Dismiss</button>
+     </div>
+    </div>;
+   })}</div>}
   </div>
   <div className="rounded-xl border bg-white"><div className="border-b p-3"><div className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search product, brand, company, SKU or review reason" className="h-10 w-full rounded-lg border pl-9 pr-3 text-sm"/></div></div>
   {loading?<div className="p-10 text-center text-sm text-slate-500"><Loader2 className="mx-auto mb-2 animate-spin"/>Loading review queue…</div>:visible.length===0?<div className="p-10 text-center text-sm text-slate-500">No master products are currently waiting for review.</div>:<div className="divide-y">{visible.map(row=><article key={row.id} className="space-y-3 p-4">
