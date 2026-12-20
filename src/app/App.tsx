@@ -9,6 +9,7 @@ import {
   FolderTree,
   HelpCircle,
   LayoutDashboard,
+  Link2,
   LogOut,
   MessageSquare,
   RotateCcw,
@@ -42,6 +43,7 @@ import RequestsCenter from "./components/pages/RequestsCenter";
 import SmartCatalogueImport from "./components/pages/SmartCatalogueImport";
 import ProductCategories from "./components/pages/ProductCategories";
 import { AccountDeletionRequests } from "./components/pages/AccountDeletionRequests";
+import { PosApiTester } from "./components/pages/PosApiTester";
 // Product matching and vendor catalogue request workflows are routed inside SmartCatalogueImport.
 
 import { NotificationService } from "../services/notificationService";
@@ -425,11 +427,16 @@ export default function App() {
       icon: <Trash2 className="w-4 h-4" />,
     },
     {
+      id: "pos-api-tester",
+      label: "POS API Tester",
+      icon: <Link2 className="w-4 h-4" />,
+    },
+    {
       id: "settings",
       label: "Settings",
       icon: <SettingsIcon className="w-4 h-4" />,
     },
-  ].filter((item) => (item.id === "settings" || item.id === "product-categories" || item.id === "account-deletions") ? session.role === "super_admin" : canViewAdminModule(session, item.id));
+  ].filter((item) => (item.id === "settings" || item.id === "product-categories" || item.id === "account-deletions" || item.id === "pos-api-tester") ? session.role === "super_admin" : canViewAdminModule(session, item.id));
 
 
 
@@ -705,6 +712,7 @@ export default function App() {
 
           {currentTab === "product-import" && <SmartCatalogueImport />}
           {currentTab === "product-categories" && session.role === "super_admin" && <ProductCategories />}
+          {currentTab === "pos-api-tester" && session.role === "super_admin" && <PosApiTester />}
 
 
 
@@ -728,6 +736,7 @@ export default function App() {
             currentTab !== "product-import" &&
             currentTab !== "product-categories" &&
             currentTab !== "account-deletions" &&
+            currentTab !== "pos-api-tester" &&
             (
               <div className="bg-white border border-[#E2E8F0] rounded-xl p-16 text-center text-xs font-medium text-[#94A3B8]">
                 The{" "}
