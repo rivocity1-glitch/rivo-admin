@@ -671,37 +671,11 @@ export function Vendors() {
         }
 
         try {
-          const { data: vendorData, error: vendorFetchError } = await supabase
-            .from("vendors")
-            .select("email, owner_name, shop_name, shop_code")
-            .eq("id", id)
-            .single();
-
-          if (!vendorFetchError && vendorData) {
-            const response = await fetch(
-              "https://fduolwqvevmkgmicyviy.functions.supabase.co/send-email",
-              {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-                  apikey: SUPABASE_ANON_KEY,
-                },
-                body: JSON.stringify({
-                  type: "vendor-approved",
-                  to: vendorData.email,
-                  ownerName: vendorData.owner_name,
-                  shopName: vendorData.shop_name,
-                  shopCode: vendorData.shop_code,
-                }),
-              }
-            );
-            const responseText = await response.text();
-            console.log("Email Status:", response.status);
-            console.log("Email Response:", responseText);
-            if (!response.ok) {
-              console.error("Email API Error:", responseText);
-            }
+          const { error: emailError } = await supabase.functions.invoke("send-email", {
+            body: { type: "vendor-approved", vendor_id: id },
+          });
+          if (emailError) {
+            console.error("Vendor approval email failed:", emailError);
           }
         } catch (err) {
           console.error("Vendor approval email failed", err);
