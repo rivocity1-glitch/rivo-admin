@@ -169,7 +169,7 @@ Deno.serve(async (req) => {
       error: callerAdminError,
     } = await supabaseAdmin
       .from("admin_users")
-      .select("id, auth_user_id, email, role")
+      .select("id, auth_user_id, email, role, is_active")
       .eq("auth_user_id", callerAuthUserId)
       .maybeSingle();
 
@@ -188,7 +188,7 @@ Deno.serve(async (req) => {
       );
     }
 
-    if (!callerAdmin || callerAdmin.role !== "super_admin") {
+    if (!callerAdmin || callerAdmin.role !== "super_admin" || callerAdmin.is_active !== true) {
       return jsonResponse(
         {
           success: false,

@@ -1110,6 +1110,7 @@ export function Feedback() {
       const message = reply.trim();
       const { error } = await supabase.functions.invoke("send-email", {
         body: {
+          type: "admin-reply",
           to: selected.email,
           subject: "RivoCity Support — Reply to your feedback",
           html: `<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;padding:24px;color:#0f172a"><h2 style="color:#16a34a">RivoCity Support</h2><p>Hello ${escapeHtml(selected.name)},</p><p>Thank you for sharing your feedback with RivoCity. Our team has responded:</p><div style="white-space:pre-wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:16px">${escapeHtml(message)}</div><p style="color:#64748b;font-size:12px">RivoCity Support Team</p></div>`,

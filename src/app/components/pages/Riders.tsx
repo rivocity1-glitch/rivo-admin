@@ -1470,26 +1470,11 @@ export function Riders() {
         );
 
       if (sendApprovalEmail && latestRiderData.email) {
-        const emailResponse = await fetch(
-          "https://fduolwqvevmkgmicyviy.functions.supabase.co/send-email",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-              apikey: SUPABASE_ANON_KEY,
-            },
-            body: JSON.stringify({
-              type: "rider-approved",
-              to: latestRiderData.email,
-              riderName: latestRiderData.rider_name,
-              riderCode: latestRiderData.rider_code,
-            }),
-          }
-        );
-        if (!emailResponse.ok) {
-          const responseText = await emailResponse.text();
-          console.error("Rider approval email failed:", responseText);
+        const { error: emailError } = await supabase.functions.invoke("send-email", {
+          body: { type: "rider-approved", rider_id: latestRiderData.id },
+        });
+        if (emailError) {
+          console.error("Rider approval email failed:", emailError);
           alert("KYC was approved, but the rider email could not be sent.");
         }
       }
