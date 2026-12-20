@@ -10,7 +10,7 @@ type DeletionRequest = {
   account_display_name: string | null;
   status: string;
   submitted_at: string;
-  target_completion_at: string;
+  earliest_processing_at: string;\n  target_completion_at: string;
   payment_clearance_required: boolean;
   background_check_required: boolean;
   block_reason: string | null;
@@ -106,7 +106,7 @@ export function AccountDeletionRequests() {
                   </div>
                   <p className="mt-2 truncate font-semibold text-slate-900">{row.account_display_name || row.requester_email}</p>
                   <p className="text-sm text-slate-500">{row.requester_email}</p>
-                  <p className="mt-2 text-xs text-slate-500">Submitted: {dateLabel(row.submitted_at)} · Target: {dateLabel(row.target_completion_at)}</p>
+                  <p className="mt-2 text-xs text-slate-500">Submitted: {dateLabel(row.submitted_at)} · Earliest processing: {dateLabel(row.earliest_processing_at)} · Target: {dateLabel(row.target_completion_at)}</p>
                   {(row.payment_clearance_required || row.background_check_required) && (
                     <p className="mt-2 text-xs text-amber-700">Clearance required: {[
                       row.payment_clearance_required ? "payments / settlements" : "",
@@ -118,7 +118,7 @@ export function AccountDeletionRequests() {
                 {row.status !== "completed" && row.status !== "rejected" && row.status !== "cancelled" && (
                   <button onClick={() => void processRequest(row)} disabled={processingId !== null} className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-rose-700 disabled:opacity-50">
                     {processingId === row.id ? <Clock3 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                    {processingId === row.id ? "Processing…" : "Process deletion"}
+                    {processingId === row.id ? "Processing…" : new Date(row.earliest_processing_at).getTime() > Date.now() ? "Available after 24h" : "Process deletion"}
                   </button>
                 )}
                 {row.status === "completed" && <span className="inline-flex items-center gap-1 text-sm font-semibold text-emerald-700"><CheckCircle2 className="h-4 w-4" /> Completed</span>}
