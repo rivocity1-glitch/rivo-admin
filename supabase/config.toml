@@ -29,8 +29,3 @@ verify_jwt = true
 enabled = true
 verify_jwt = true
 entrypoint = "./functions/create-sub-admin/index.ts"
-
-[functions.match-vendor-master-product]
-enabled = true
-verify_jwt = true
-entrypoint = "./functions/match-vendor-master-product/index.ts"
