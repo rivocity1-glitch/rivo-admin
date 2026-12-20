@@ -18,6 +18,7 @@ import {
   Store,
   Users,
   UserPlus,
+  Trash2,
 } from "lucide-react";
 import { Dashboard } from "./components/pages/Dashboard";
 import { Vendors } from "./components/pages/Vendors";
@@ -40,6 +41,7 @@ import { canViewAdminModule, getAdminAccess } from "../lib/adminAccess";
 import RequestsCenter from "./components/pages/RequestsCenter";
 import SmartCatalogueImport from "./components/pages/SmartCatalogueImport";
 import ProductCategories from "./components/pages/ProductCategories";
+import { AccountDeletionRequests } from "./components/pages/AccountDeletionRequests";
 // Product matching and vendor catalogue request workflows are routed inside SmartCatalogueImport.
 
 import { NotificationService } from "../services/notificationService";
@@ -418,11 +420,16 @@ export default function App() {
       icon: <ShoppingBag className="w-4 h-4" />,
     },
     {
+      id: "account-deletions",
+      label: "Account Deletions",
+      icon: <Trash2 className="w-4 h-4" />,
+    },
+    {
       id: "settings",
       label: "Settings",
       icon: <SettingsIcon className="w-4 h-4" />,
     },
-  ].filter((item) => (item.id === "settings" || item.id === "product-categories") ? session.role === "super_admin" : canViewAdminModule(session, item.id));
+  ].filter((item) => (item.id === "settings" || item.id === "product-categories" || item.id === "account-deletions") ? session.role === "super_admin" : canViewAdminModule(session, item.id));
 
 
 
@@ -692,6 +699,10 @@ export default function App() {
             <Settings />
           )}
 
+          {currentTab === "account-deletions" && session.role === "super_admin" && (
+            <AccountDeletionRequests />
+          )}
+
           {currentTab === "product-import" && <SmartCatalogueImport />}
           {currentTab === "product-categories" && session.role === "super_admin" && <ProductCategories />}
 
@@ -716,6 +727,7 @@ export default function App() {
             currentTab !== "settings" &&
             currentTab !== "product-import" &&
             currentTab !== "product-categories" &&
+            currentTab !== "account-deletions" &&
             (
               <div className="bg-white border border-[#E2E8F0] rounded-xl p-16 text-center text-xs font-medium text-[#94A3B8]">
                 The{" "}
