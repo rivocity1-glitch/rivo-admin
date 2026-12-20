@@ -10,7 +10,8 @@ type DeletionRequest = {
   account_display_name: string | null;
   status: string;
   submitted_at: string;
-  earliest_processing_at: string;\n  target_completion_at: string;
+  earliest_processing_at: string;
+  target_completion_at: string;
   payment_clearance_required: boolean;
   background_check_required: boolean;
   block_reason: string | null;
@@ -33,7 +34,7 @@ export function AccountDeletionRequests() {
     setError("");
     const { data, error: queryError } = await supabase
       .from("account_deletion_requests")
-      .select("id,account_type,account_id,requester_email,account_display_name,status,submitted_at,target_completion_at,payment_clearance_required,background_check_required,block_reason,failure_reason")
+      .select("id,account_type,account_id,requester_email,account_display_name,status,submitted_at,earliest_processing_at,target_completion_at,payment_clearance_required,background_check_required,block_reason,failure_reason")
       .order("submitted_at", { ascending: false });
     if (queryError) setError(queryError.message);
     else setRows((data || []) as DeletionRequest[]);
@@ -116,7 +117,7 @@ export function AccountDeletionRequests() {
                   {(row.block_reason || row.failure_reason) && <p className="mt-2 text-xs text-red-600">{row.block_reason || row.failure_reason}</p>}
                 </div>
                 {row.status !== "completed" && row.status !== "rejected" && row.status !== "cancelled" && (
-                  <button onClick={() => void processRequest(row)} disabled={processingId !== null} className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-rose-700 disabled:opacity-50">
+                  <button onClick={() => void processRequest(row)} disabled={processingId !== null || new Date(row.earliest_processing_at).getTime() > Date.now()} className="inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-rose-700 disabled:opacity-50">
                     {processingId === row.id ? <Clock3 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
                     {processingId === row.id ? "Processing…" : new Date(row.earliest_processing_at).getTime() > Date.now() ? "Available after 24h" : "Process deletion"}
                   </button>
