@@ -245,8 +245,10 @@ begin
   with picked as (
     select q.id
     from private.notification_push_queue q
-    where q.status in ('pending', 'failed')
-      and q.next_attempt_at <= now()
+    where (
+        (q.status in ('pending', 'failed') and q.next_attempt_at <= now())
+        or (q.status = 'processing' and q.locked_at < now() - interval '5 minutes')
+      )
       and q.attempts < 5
     order by q.created_at
     for update skip locked
