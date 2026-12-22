@@ -138,12 +138,11 @@ async function sendToFcm(
 ) {
   const data: Record<string, string> = {
     notification_id: String(notification.id),
-    title: String(notification.title || "RivoCity"),
-    body: String(notification.message || "You have a new notification."),
-    type: String(notification.type || "general"),
-    action_url: String(notification.action_url || ""),
-    reference_id: String(notification.reference_id || ""),
-    metadata: JSON.stringify(notification.metadata || {}),
+    title: String(notification.title || "RivoCity").slice(0, 120),
+    body: String(notification.message || "You have a new notification.").slice(0, 1000),
+    type: String(notification.type || "general").slice(0, 64),
+    action_url: String(notification.action_url || "").slice(0, 1024),
+    reference_id: String(notification.reference_id || "").slice(0, 128),
   };
 
   const target = identifierType === "fid" ? { fid: token } : { token };
@@ -154,8 +153,8 @@ async function sendToFcm(
     message.webpush = { headers: { TTL: "3600", Urgency: "high" } };
   } else {
     message.notification = {
-      title: notification.title,
-      body: notification.message,
+      title: data.title,
+      body: data.body,
     };
     message.android = { priority: "high" };
     if (platform === "ios") {
