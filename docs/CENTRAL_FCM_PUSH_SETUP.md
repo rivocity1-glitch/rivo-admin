@@ -4,9 +4,10 @@
 
 The feature branch contains:
 - A Supabase migration for authenticated FCM device tokens and a private delivery queue.
-- A queue-processing Edge Function using Firebase Cloud Messaging HTTP v1.
-- Native FCM token registration in Customer and Rider.
+- A queue-processing Edge Function using Firebase Cloud Messaging HTTP v1 and FID targets.
+- Native FID registration in Customer and Rider.
 - FID-based Web Push registration and service-worker handlers in Vendor Portal, Admin Panel, and Lane (Firebase JS SDK 12.14.0+).
+- A database trigger that creates Picker notifications when an order is assigned, reassigned, unassigned, or cancelled while assigned. These notification rows enter the same central push queue.
 
 The migration has been syntax-checked inside a transaction and rolled back. It has **not** been applied to production. The Edge Function has **not** been deployed. No branch has been merged to main.
 
