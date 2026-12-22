@@ -114,16 +114,35 @@ async function resolveAuthUser(recipientType: string, recipientId: string) {
     return { authUserId: data.auth_user_id as string, appId: profile.appId };
   }
 
-  // Lane picker accounts may be represented by vendor_workers rather than picker_profiles.
+  // Picker notifications use vendor_workers.id as recipient_id. Picker profiles
+  // receive Lane pushes; a vendor-owner self-pick uses the Vendor Portal instead.
   if (recipientType === "picker") {
     const { data: worker, error: workerError } = await db.from("vendor_workers")
       .select("auth_user_id")
       .eq("id", recipientId)
       .maybeSingle();
     if (workerError) throw workerError;
-    if (worker?.auth_user_id) {
+    if (!worker?.auth_user_id) return null;
+
+    const { data: picker, error: pickerError } = await db.from("picker_profiles")
+      .select("id")
+      .eq("auth_user_id", worker.auth_user_id)
+      .maybeSingle();
+    if (pickerError) throw pickerError;
+    if (picker) {
       return { authUserId: worker.auth_user_id as string, appId: "lane" };
     }
+
+    const { data: vendor, error: vendorError } = await db.from("vendors")
+      .select("id")
+      .eq("auth_user_id", worker.auth_user_id)
+      .maybeSingle();
+    if (vendorError) throw vendorError;
+    if (vendor) {
+      return { authUserId: worker.auth_user_id as string, appId: "vendor" };
+    }
+
+    return { authUserId: worker.auth_user_id as string, appId: "lane" };
   }
   return null;
 }
