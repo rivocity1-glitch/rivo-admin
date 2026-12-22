@@ -110,8 +110,22 @@ async function resolveAuthUser(recipientType: string, recipientId: string) {
     .eq("id", recipientId)
     .maybeSingle();
   if (error) throw error;
-  if (!data?.auth_user_id) return null;
-  return { authUserId: data.auth_user_id as string, appId: profile.appId };
+  if (data?.auth_user_id) {
+    return { authUserId: data.auth_user_id as string, appId: profile.appId };
+  }
+
+  // Lane picker accounts may be represented by vendor_workers rather than picker_profiles.
+  if (recipientType === "picker") {
+    const { data: worker, error: workerError } = await db.from("vendor_workers")
+      .select("auth_user_id")
+      .eq("id", recipientId)
+      .maybeSingle();
+    if (workerError) throw workerError;
+    if (worker?.auth_user_id) {
+      return { authUserId: worker.auth_user_id as string, appId: "lane" };
+    }
+  }
+  return null;
 }
 
 async function sendToFcm(projectId: string, accessToken: string, token: string, notification: any) {
@@ -149,7 +163,7 @@ async function sendToFcm(projectId: string, accessToken: string, token: string, 
   if (!response.ok) {
     const error = body?.error;
     const code = String(error?.details?.[0]?.errorCode || error?.status || "");
-    const invalidToken = ["UNREGISTERED", "INVALID_ARGUMENT"].includes(code);
+    const invalidToken = code === "UNREGISTERED";
     return { ok: false, invalidToken, error: String(error?.message || `FCM request failed (${response.status})`) };
   }
   return { ok: true, messageId: body?.name as string | undefined };
