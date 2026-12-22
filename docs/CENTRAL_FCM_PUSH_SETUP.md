@@ -6,7 +6,7 @@ The feature branch contains:
 - A Supabase migration for authenticated FCM device tokens and a private delivery queue.
 - A queue-processing Edge Function using Firebase Cloud Messaging HTTP v1.
 - Native FCM token registration in Customer and Rider.
-- Web Push registration and service-worker handlers in Vendor Portal, Admin Panel, and Lane.
+- FID-based Web Push registration and service-worker handlers in Vendor Portal, Admin Panel, and Lane (Firebase JS SDK 12.14.0+).
 
 The migration has been syntax-checked inside a transaction and rolled back. It has **not** been applied to production. The Edge Function has **not** been deployed. No branch has been merged to main.
 
@@ -39,13 +39,13 @@ For each web app, copy its Firebase Web App config into that repository's `publi
 - `rivo-admin/public/firebase-config.js`
 - `rivocity-lane/public/firebase-config.js`
 
-Replace the `REPLACE_WITH_...` values. The Firebase web config and VAPID public key are public client configuration; **never place the Firebase service-account private key in this file**.
+Replace the `REPLACE_WITH_...` values. The Firebase web config and VAPID public key are public client configuration; **never place the Firebase service-account private key in this file**. The client uses `register()` and `onRegistered()` to store the FID, not the deprecated `getToken()` API.
 
 Web Push requires HTTPS (localhost is suitable for local development). Browser support and permission requirements vary; test Android Chrome first. The user must explicitly click **Enable push notifications** in each web app.
 
 ## Install native dependencies
 
-Both native apps use React Native Firebase 26.4.2 and Expo SDK 57 / React Native 0.86. The native library requires a custom development/production build; Expo Go is not supported.
+Both native apps use React Native Firebase 27.0.0 and Expo SDK 57 / React Native 0.86. FID registration is enabled in the Expo Messaging config plugin; this uses the current Firebase Installation ID APIs instead of deprecated FCM registration-token APIs. The native library requires a custom development/production build; Expo Go is not supported.
 
 After pulling the feature branch, run in each app directory:
 
@@ -83,7 +83,7 @@ The service account must have permission to send Firebase Cloud Messaging messag
 
 ## Queue scheduler
 
-The Edge Function processes queued notifications in batches. It must be called periodically; otherwise notifications remain queued.
+The Edge Function processes queued notifications in batches. New clients register Firebase Installation IDs (FIDs), and the queue worker targets them with the FCM HTTP v1 `fid` field. The schema retains an `identifier_type` discriminator so legacy registration tokens can be supported during migration. It must be called periodically; otherwise notifications remain queued.
 
 Enable the Supabase `pg_cron`, `pg_net`, and `vault` extensions. Store the Supabase service-role key and the dispatch secret in Vault (not in a migration or source file):
 
