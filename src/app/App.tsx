@@ -302,6 +302,10 @@ export default function App() {
 
     try {
       await unregisterWebPushForCurrentUser("admin");
+    } catch (pushCleanupError) {
+      console.warn("Admin push-token cleanup failed:", pushCleanupError);
+    }
+    try {
       await supabase.auth.signOut();
     } catch (error) {
       console.error("Supabase sign-out failed:", error);
