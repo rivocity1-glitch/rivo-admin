@@ -29,3 +29,8 @@ verify_jwt = true
 enabled = true
 verify_jwt = true
 entrypoint = "./functions/create-sub-admin/index.ts"
+
+[functions.process-push-notification-queue]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/process-push-notification-queue/index.ts"
