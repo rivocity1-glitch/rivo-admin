@@ -194,7 +194,7 @@ returns table (queue_id uuid, notification_id uuid, attempt_number integer)
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 begin
   update private.notification_push_queue q
   set status = 'failed',
