@@ -1,0 +1,286 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+type QueueItem = {
+  queue_id: string;
+  notification_id: string;
+  attempt_number: number;
+};
+
+type ServiceAccount = {
+  project_id: string;
+  client_email: string;
+  private_key: string;
+  token_uri?: string;
+};
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "content-type, x-push-dispatch-secret",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+const json = (body: Record<string, unknown>, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+
+const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const db = createClient(supabaseUrl, serviceRoleKey, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+
+let cachedAccessToken: { value: string; expiresAt: number } | null = null;
+
+function base64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+function pemToBytes(pem: string): Uint8Array {
+  const body = pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
+  const binary = atob(body);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+async function getGoogleAccessToken(account: ServiceAccount): Promise<string> {
+  if (cachedAccessToken && cachedAccessToken.expiresAt > Date.now() + 60_000) {
+    return cachedAccessToken.value;
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64Url(new TextEncoder().encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
+  const claims = base64Url(new TextEncoder().encode(JSON.stringify({
+    iss: account.client_email,
+    scope: "https://www.googleapis.com/auth/firebase.messaging",
+    aud: account.token_uri || "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600,
+  })));
+  const unsigned = `${header}.${claims}`;
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    pemToBytes(account.private_key),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = new Uint8Array(await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    key,
+    new TextEncoder().encode(unsigned),
+  ));
+  const assertion = `${unsigned}.${base64Url(signature)}`;
+
+  const response = await fetch(account.token_uri || "https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion,
+    }),
+  });
+  const payload = await response.json();
+  if (!response.ok || !payload.access_token) {
+    throw new Error(`Google OAuth token exchange failed (${response.status}).`);
+  }
+  cachedAccessToken = {
+    value: payload.access_token,
+    expiresAt: Date.now() + Number(payload.expires_in || 3600) * 1000,
+  };
+  return payload.access_token as string;
+}
+
+async function resolveAuthUser(recipientType: string, recipientId: string) {
+  const profiles: Record<string, { table: string; appId: string }> = {
+    customer: { table: "customers", appId: "customer" },
+    rider: { table: "riders", appId: "rider" },
+    vendor: { table: "vendors", appId: "vendor" },
+    admin: { table: "admin_users", appId: "admin" },
+    picker: { table: "picker_profiles", appId: "lane" },
+  };
+  const profile = profiles[recipientType];
+  if (!profile) return null;
+
+  const { data, error } = await db.from(profile.table)
+    .select("auth_user_id")
+    .eq("id", recipientId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data?.auth_user_id) return null;
+  return { authUserId: data.auth_user_id as string, appId: profile.appId };
+}
+
+async function sendToFcm(projectId: string, accessToken: string, token: string, notification: any) {
+  const data: Record<string, string> = {
+    notification_id: String(notification.id),
+    type: String(notification.type || "general"),
+    action_url: String(notification.action_url || ""),
+    reference_id: String(notification.reference_id || ""),
+    metadata: JSON.stringify(notification.metadata || {}),
+  };
+
+  const response = await fetch(
+    `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        message: {
+          token,
+          notification: {
+            title: notification.title,
+            body: notification.message,
+          },
+          data,
+          android: { priority: "high", notification: { channel_id: "default" } },
+        },
+      }),
+    },
+  );
+
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = body?.error;
+    const code = String(error?.details?.[0]?.errorCode || error?.status || "");
+    const invalidToken = ["UNREGISTERED", "INVALID_ARGUMENT"].includes(code);
+    return { ok: false, invalidToken, error: String(error?.message || `FCM request failed (${response.status})`) };
+  }
+  return { ok: true, messageId: body?.name as string | undefined };
+}
+
+async function processItem(item: QueueItem, account: ServiceAccount, accessToken: string) {
+  const { data: notification, error: notificationError } = await db.from("notifications")
+    .select("id,recipient_id,recipient_type,title,message,type,reference_id,metadata,action_url,deleted_at")
+    .eq("id", item.notification_id)
+    .maybeSingle();
+
+  if (notificationError) throw notificationError;
+  if (!notification || notification.deleted_at) {
+    await db.rpc("complete_notification_push", {
+      p_queue_id: item.queue_id,
+      p_result: "skipped",
+      p_error: "Notification missing or deleted.",
+    });
+    return "skipped";
+  }
+
+  const recipient = await resolveAuthUser(
+    String(notification.recipient_type || ""),
+    String(notification.recipient_id),
+  );
+  if (!recipient) {
+    await db.rpc("complete_notification_push", {
+      p_queue_id: item.queue_id,
+      p_result: "skipped",
+      p_error: "No matching authenticated recipient profile.",
+    });
+    return "skipped";
+  }
+
+  const { data: devices, error: deviceError } = await db.from("push_device_tokens")
+    .select("id,token")
+    .eq("auth_user_id", recipient.authUserId)
+    .eq("app_id", recipient.appId)
+    .eq("provider", "fcm")
+    .eq("is_active", true);
+  if (deviceError) throw deviceError;
+
+  if (!devices?.length) {
+    await db.rpc("complete_notification_push", {
+      p_queue_id: item.queue_id,
+      p_result: "skipped",
+      p_error: "Recipient has no active FCM device token.",
+    });
+    return "skipped";
+  }
+
+  let delivered = 0;
+  const failures: string[] = [];
+  for (const device of devices) {
+    const result = await sendToFcm(account.project_id, accessToken, device.token, notification);
+    if (result.ok) {
+      delivered += 1;
+    } else {
+      failures.push(result.error || "FCM delivery failed");
+      if (result.invalidToken) {
+        await db.from("push_device_tokens")
+          .update({ is_active: false, updated_at: new Date().toISOString() })
+          .eq("id", device.id);
+      }
+    }
+  }
+
+  if (delivered > 0) {
+    await db.rpc("complete_notification_push", {
+      p_queue_id: item.queue_id,
+      p_result: "sent",
+      p_error: failures.length ? failures.join("; ").slice(0, 2000) : null,
+    });
+    return "sent";
+  }
+
+  await db.rpc("complete_notification_push", {
+    p_queue_id: item.queue_id,
+    p_result: item.attempt_number >= 5 ? "failed" : "retry",
+    p_error: failures.join("; ").slice(0, 2000) || "All FCM deliveries failed.",
+  });
+  return "retry";
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "POST required." }, 405);
+
+  const expectedSecret = Deno.env.get("PUSH_DISPATCH_SECRET");
+  const suppliedSecret = req.headers.get("x-push-dispatch-secret");
+  if (!expectedSecret || !suppliedSecret || suppliedSecret !== expectedSecret) {
+    return json({ error: "Unauthorized dispatcher." }, 401);
+  }
+
+  try {
+    const rawServiceAccount = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON");
+    if (!rawServiceAccount) return json({ error: "Firebase service account is not configured." }, 500);
+    const account = JSON.parse(rawServiceAccount) as ServiceAccount;
+    if (!account.project_id || !account.client_email || !account.private_key) {
+      return json({ error: "Firebase service account JSON is incomplete." }, 500);
+    }
+
+    const { data: items, error: claimError } = await db.rpc("claim_notification_push_batch", {
+      p_batch_size: 25,
+    });
+    if (claimError) throw claimError;
+
+    const queueItems = (items || []) as QueueItem[];
+    if (!queueItems.length) return json({ success: true, claimed: 0, sent: 0, skipped: 0, failed: 0 });
+
+    const accessToken = await getGoogleAccessToken(account);
+    const summary = { claimed: queueItems.length, sent: 0, skipped: 0, failed: 0 };
+    for (const item of queueItems) {
+      try {
+        const result = await processItem(item, account, accessToken);
+        if (result === "sent") summary.sent += 1;
+        else if (result === "skipped") summary.skipped += 1;
+        else summary.failed += 1;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Unknown push processing error.";
+        await db.rpc("complete_notification_push", {
+          p_queue_id: item.queue_id,
+          p_result: item.attempt_number >= 5 ? "failed" : "retry",
+          p_error: message,
+        });
+        summary.failed += 1;
+      }
+    }
+    return json({ success: true, ...summary });
+  } catch (error) {
+    console.error("process-push-notification-queue failed:", error);
+    return json({ error: error instanceof Error ? error.message : "Push queue processing failed." }, 500);
+  }
+});
