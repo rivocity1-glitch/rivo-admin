@@ -169,6 +169,15 @@ async function sendToFcm(projectId: string, accessToken: string, token: string, 
   return { ok: true, messageId: body?.name as string | undefined };
 }
 
+async function completeQueue(queueId: string, result: "sent" | "skipped" | "retry" | "failed", errorMessage: string | null) {
+  const { error } = await db.rpc("complete_notification_push", {
+    p_queue_id: queueId,
+    p_result: result,
+    p_error: errorMessage,
+  });
+  if (error) throw error;
+}
+
 async function processItem(item: QueueItem, account: ServiceAccount, accessToken: string) {
   const { data: notification, error: notificationError } = await db.from("notifications")
     .select("id,recipient_id,recipient_type,title,message,type,reference_id,metadata,action_url,deleted_at")
@@ -177,11 +186,7 @@ async function processItem(item: QueueItem, account: ServiceAccount, accessToken
 
   if (notificationError) throw notificationError;
   if (!notification || notification.deleted_at) {
-    await db.rpc("complete_notification_push", {
-      p_queue_id: item.queue_id,
-      p_result: "skipped",
-      p_error: "Notification missing or deleted.",
-    });
+    await completeQueue(item.queue_id, "skipped", "Notification missing or deleted.");
     return "skipped";
   }
 
@@ -190,11 +195,7 @@ async function processItem(item: QueueItem, account: ServiceAccount, accessToken
     String(notification.recipient_id),
   );
   if (!recipient) {
-    await db.rpc("complete_notification_push", {
-      p_queue_id: item.queue_id,
-      p_result: "skipped",
-      p_error: "No matching authenticated recipient profile.",
-    });
+    await completeQueue(item.queue_id, "skipped", "No matching authenticated recipient profile.");
     return "skipped";
   }
 
@@ -207,11 +208,7 @@ async function processItem(item: QueueItem, account: ServiceAccount, accessToken
   if (deviceError) throw deviceError;
 
   if (!devices?.length) {
-    await db.rpc("complete_notification_push", {
-      p_queue_id: item.queue_id,
-      p_result: "skipped",
-      p_error: "Recipient has no active FCM device token.",
-    });
+    await completeQueue(item.queue_id, "skipped", "Recipient has no active FCM device token.");
     return "skipped";
   }
 
@@ -232,19 +229,11 @@ async function processItem(item: QueueItem, account: ServiceAccount, accessToken
   }
 
   if (delivered > 0) {
-    await db.rpc("complete_notification_push", {
-      p_queue_id: item.queue_id,
-      p_result: "sent",
-      p_error: failures.length ? failures.join("; ").slice(0, 2000) : null,
-    });
+    await completeQueue(item.queue_id, "sent", failures.length ? failures.join("; ").slice(0, 2000) : null);
     return "sent";
   }
 
-  await db.rpc("complete_notification_push", {
-    p_queue_id: item.queue_id,
-    p_result: item.attempt_number >= 5 ? "failed" : "retry",
-    p_error: failures.join("; ").slice(0, 2000) || "All FCM deliveries failed.",
-  });
+  await completeQueue(item.queue_id, item.attempt_number >= 5 ? "failed" : "retry", failures.join("; ").slice(0, 2000) || "All FCM deliveries failed.");
   return "retry";
 }
 
@@ -284,11 +273,7 @@ Deno.serve(async (req: Request) => {
         else summary.failed += 1;
       } catch (error) {
         const message = error instanceof Error ? error.message : "Unknown push processing error.";
-        await db.rpc("complete_notification_push", {
-          p_queue_id: item.queue_id,
-          p_result: item.attempt_number >= 5 ? "failed" : "retry",
-          p_error: message,
-        });
+        await completeQueue(item.queue_id, item.attempt_number >= 5 ? "failed" : "retry", message);
         summary.failed += 1;
       }
     }
