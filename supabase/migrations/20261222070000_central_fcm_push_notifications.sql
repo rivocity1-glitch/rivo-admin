@@ -28,7 +28,7 @@ create index if not exists push_device_tokens_user_app_active_idx
 alter table public.push_device_tokens enable row level security;
 
 revoke all on public.push_device_tokens from anon, authenticated;
-grant select, insert, update, delete on public.push_device_tokens to authenticated;
+grant select on public.push_device_tokens to authenticated;
 grant all on public.push_device_tokens to service_role;
 
 drop policy if exists push_tokens_select_own on public.push_device_tokens;
@@ -90,6 +90,104 @@ create policy push_tokens_delete_own
 on public.push_device_tokens
 for delete to authenticated
 using (auth_user_id = (select auth.uid()));
+
+
+create or replace function public.register_push_device_token(
+  p_app_id text,
+  p_platform text,
+  p_token text,
+  p_device_id text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  v_user_id uuid := auth.uid();
+  v_token_id uuid;
+  v_allowed boolean := false;
+begin
+  if v_user_id is null then
+    raise exception 'Authentication required';
+  end if;
+  if p_app_id not in ('customer', 'rider', 'vendor', 'admin', 'lane')
+     or p_platform not in ('android', 'ios', 'web')
+     or p_token is null or length(trim(p_token)) < 20 or length(p_token) > 4096 then
+    raise exception 'Invalid push token registration';
+  end if;
+
+  case p_app_id
+    when 'customer' then
+      select exists(select 1 from public.customers c where c.auth_user_id = v_user_id) into v_allowed;
+    when 'rider' then
+      select exists(select 1 from public.riders r where r.auth_user_id = v_user_id) into v_allowed;
+    when 'vendor' then
+      select exists(select 1 from public.vendors v where v.auth_user_id = v_user_id) into v_allowed;
+    when 'admin' then
+      select exists(select 1 from public.admin_users a where a.auth_user_id = v_user_id and a.is_active = true) into v_allowed;
+    when 'lane' then
+      select (
+        exists(select 1 from public.vendor_workers w where w.auth_user_id = v_user_id)
+        or exists(select 1 from public.picker_profiles p where p.auth_user_id = v_user_id)
+      ) into v_allowed;
+  end case;
+
+  if not v_allowed then
+    raise exception 'This account is not authorized to register for the requested app';
+  end if;
+
+  insert into public.push_device_tokens (
+    auth_user_id, app_id, platform, provider, token, device_id,
+    is_active, last_seen_at, updated_at
+  )
+  values (
+    v_user_id, p_app_id, p_platform, 'fcm', trim(p_token), p_device_id,
+    true, now(), now()
+  )
+  on conflict (app_id, token) do update
+  set auth_user_id = excluded.auth_user_id,
+      platform = excluded.platform,
+      device_id = excluded.device_id,
+      is_active = true,
+      last_seen_at = now(),
+      updated_at = now()
+  returning id into v_token_id;
+
+  return v_token_id;
+end;
+$;
+
+create or replace function public.unregister_push_device_token(
+  p_app_id text,
+  p_token text
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  v_user_id uuid := auth.uid();
+  v_deleted integer;
+begin
+  if v_user_id is null then
+    raise exception 'Authentication required';
+  end if;
+
+  delete from public.push_device_tokens
+  where auth_user_id = v_user_id
+    and app_id = p_app_id
+    and token = p_token;
+  get diagnostics v_deleted = row_count;
+  return v_deleted > 0;
+end;
+$;
+
+revoke all on function public.register_push_device_token(text, text, text, text) from public, anon;
+revoke all on function public.unregister_push_device_token(text, text) from public, anon;
+grant execute on function public.register_push_device_token(text, text, text, text) to authenticated;
+grant execute on function public.unregister_push_device_token(text, text) to authenticated;
 
 create table if not exists private.notification_push_queue (
   id uuid primary key default gen_random_uuid(),
