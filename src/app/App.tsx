@@ -49,7 +49,7 @@ import { PosApiTester } from "./components/pages/PosApiTester";
 import { NotificationService } from "../services/notificationService";
 import { BrowserNotification } from "../services/browserNotification";
 import { PushNotificationButton } from "./components/PushNotificationButton";
-import { registerWebPushForCurrentUser } from "../lib/webPushNotifications";
+import { registerWebPushForCurrentUser, unregisterWebPushForCurrentUser } from "../lib/webPushNotifications";
 
 export default function App() {
   const [session, setSession] = useState<any>(null);
@@ -301,6 +301,7 @@ export default function App() {
     if (!confirmation) return;
 
     try {
+      await unregisterWebPushForCurrentUser("admin");
       await supabase.auth.signOut();
     } catch (error) {
       console.error("Supabase sign-out failed:", error);
