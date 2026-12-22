@@ -197,7 +197,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_order_label text := coalesce(nullif(new.order_number, ''), left(new.id::text, 8));
+  v_order_label text := coalesce(nullif(new.order_number::text, ''), left(new.id::text, 8));
 begin
   if new.picker_worker_id is distinct from old.picker_worker_id then
     if old.picker_worker_id is not null then
@@ -252,7 +252,7 @@ begin
       );
     end if;
   elsif new.order_status is distinct from old.order_status
-        and lower(coalesce(new.order_status, '')) in ('cancelled', 'rejected')
+        and lower(coalesce(new.order_status::text, '')) in ('cancelled', 'rejected')
         and new.picker_worker_id is not null then
     insert into public.notifications (
       recipient_id, recipient_type, title, message, type,
