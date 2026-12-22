@@ -194,8 +194,16 @@ returns table (queue_id uuid, notification_id uuid, attempt_number integer)
 language plpgsql
 security definer
 set search_path = ''
-as $$
+as $
 begin
+  update private.notification_push_queue q
+  set status = 'failed',
+      locked_at = null,
+      last_error = 'Worker lease expired after final delivery attempt'
+  where q.status = 'processing'
+    and q.attempts >= 5
+    and q.locked_at < now() - interval '5 minutes';
+
   return query
   with picked as (
     select q.id
