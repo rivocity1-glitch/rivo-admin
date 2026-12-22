@@ -60,6 +60,11 @@ export function AccountDeletionRequests() {
         body: { account_type: row.account_type, account_id: row.account_id, request_id: row.id },
       });
       if (invokeError) throw invokeError;
+      if (data?.blocked || data?.status === "blocked_pending_clearance") {
+        setMessage(`Deletion remains blocked: ${data?.error || "Required account clearance is still pending."}`);
+        await load();
+        return;
+      }
       if (!data?.success) throw new Error(data?.error || "Account deletion was not completed.");
       setMessage(`Deleted ${row.account_type} account. The completion email was triggered for ${row.requester_email}.`);
       await load();
