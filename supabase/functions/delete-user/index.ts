@@ -56,6 +56,7 @@ type AccountType =
 interface DeleteRequest {
   account_type: AccountType;
   account_id: string;
+  request_id?: string;
 }
 
 function jsonResponse(
@@ -76,6 +77,34 @@ function isValidUuid(value: unknown): value is string {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
     value
   );
+}
+
+
+async function completeDeletionRequest(requestId: string | undefined, email: string | null, accountType: string, displayName: string, processedBy: string) {
+  if (!requestId) return;
+  const completedAt = new Date().toISOString();
+  const { error } = await supabaseAdmin.from("account_deletion_requests")
+    .update({ status: "completed", completed_at: completedAt, processed_at: completedAt, processed_by: processedBy, block_reason: null, failure_reason: null, updated_at: completedAt })
+    .eq("id", requestId)
+    .in("status", ["pending", "under_review", "blocked_pending_clearance", "approved", "processing"]);
+  if (error) throw error;
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return;
+  const apiKey = Deno.env.get("BREVO_API_KEY");
+  const sender = Deno.env.get("BREVO_SENDER");
+  if (!apiKey || !sender) { console.error("Deletion completed but confirmation email configuration is missing."); return; }
+  const safeName = String(displayName || "there").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c] || c));
+  const html = `<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;padding:28px;color:#111827">
+    <h2 style="color:#16a34a">Your RivoCity account has been deleted</h2>
+    <p>Hello ${safeName},</p>
+    <p>Your ${accountType} account deletion has been completed successfully.</p>
+    <p>Your sign-in access has been removed. Certain transaction, payment, settlement and legally required records may be retained where required for accounting, fraud prevention or legal compliance.</p>
+    <p>If you did not request this deletion, contact RivoCity Support immediately.</p><p>— RivoCity Support</p></div>`;
+  const response = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST", headers: { "Content-Type": "application/json", "api-key": apiKey },
+    body: JSON.stringify({ sender: { email: sender, name: "RivoCity" }, to: [{ email }], subject: "RivoCity — Your account has been deleted", htmlContent: html }),
+  });
+  if (!response.ok) { console.error("Account deletion confirmation email failed:", await response.text()); return; }
+  await supabaseAdmin.from("account_deletion_requests").update({ confirmation_email_sent_at: new Date().toISOString() }).eq("id", requestId);
 }
 
 Deno.serve(async (req) => {
@@ -221,6 +250,7 @@ Deno.serve(async (req) => {
 
     const accountType = payload?.account_type;
     const accountId = payload?.account_id;
+    const requestId = payload?.request_id;
 
     if (
       accountType !== "customer" &&
@@ -236,6 +266,10 @@ Deno.serve(async (req) => {
         },
         400
       );
+    }
+
+    if (requestId !== undefined && !isValidUuid(requestId)) {
+      return jsonResponse({ success: false, error: "A valid request_id is required when supplied." }, 400);
     }
 
     if (!isValidUuid(accountId)) {
@@ -430,6 +464,26 @@ Deno.serve(async (req) => {
       );
     }
 
+    let deletionRequestEmail: string | null = null;
+    let deletionRequestName = "there";
+    if (requestId) {
+      const { data: deletionRequest, error: requestError } = await supabaseAdmin
+        .from("account_deletion_requests")
+        .select("id,account_type,account_id,auth_user_id,status,requester_email,account_display_name,earliest_processing_at")
+        .eq("id", requestId).maybeSingle();
+      if (requestError) throw requestError;
+      if (!deletionRequest || deletionRequest.account_type !== accountType ||
+          deletionRequest.account_id !== accountId || deletionRequest.auth_user_id !== targetAuthUserId ||
+          !["pending","under_review","blocked_pending_clearance","approved","processing"].includes(deletionRequest.status)) {
+        return jsonResponse({ success: false, error: "The deletion request does not match this account or is no longer active." }, 409);
+      }
+      if (new Date(deletionRequest.earliest_processing_at).getTime() > Date.now()) {
+        return jsonResponse({ success: false, error: "This account type has a minimum 24-hour clearance window before deletion can be processed." }, 409);
+      }
+      deletionRequestEmail = deletionRequest.requester_email;
+      deletionRequestName = deletionRequest.account_display_name || "there";
+    }
+
     /*
      * ==========================================================
      * CUSTOMER / RIDER / VENDOR PREPARATION
@@ -445,7 +499,7 @@ Deno.serve(async (req) => {
         data: preparationResult,
         error: preparationError,
       } = await supabaseAdmin.rpc(
-        "prepare_account_deletion",
+        "prepare_account_deletion_checked",
         {
           p_account_type: accountType,
           p_account_id: accountId,
@@ -459,14 +513,42 @@ Deno.serve(async (req) => {
           preparationError
         );
 
+        if (requestId) {
+          await supabaseAdmin.from("account_deletion_requests").update({
+            status: "blocked_pending_clearance",
+            block_reason: preparationError.message || "Outstanding account clearance is required.",
+            failure_reason: preparationError.message || null,
+            updated_at: new Date().toISOString(),
+          }).eq("id", requestId);
+        }
+
+        // Clearance failures are expected business-rule blocks, not server faults.
+        // Keep the request open and return a normal response so the admin UI can
+        // display the exact reason without surfacing a generic Edge Function 500.
+        const clearanceMessage = preparationError.message ||
+          "Account clearance is required before deletion can proceed.";
+        if (requestId) {
+          const { error: requestUpdateError } = await supabaseAdmin
+            .from("account_deletion_requests")
+            .update({
+              status: "blocked_pending_clearance",
+              block_reason: clearanceMessage,
+              failure_reason: null,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", requestId);
+          if (requestUpdateError) {
+            console.error("Could not update blocked deletion request:", requestUpdateError);
+          }
+        }
         return jsonResponse(
           {
             success: false,
-            error:
-              preparationError.message ||
-              "Unable to prepare account deletion.",
+            blocked: true,
+            status: "blocked_pending_clearance",
+            error: clearanceMessage,
           },
-          500
+          200
         );
       }
 
@@ -485,6 +567,14 @@ Deno.serve(async (req) => {
             deleteAuthError
           );
 
+          if (requestId) {
+            await supabaseAdmin.from("account_deletion_requests").update({
+              status: "failed",
+              failure_reason: deleteAuthError.message,
+              updated_at: new Date().toISOString(),
+            }).eq("id", requestId);
+          }
+
           return jsonResponse(
             {
               success: false,
@@ -495,6 +585,8 @@ Deno.serve(async (req) => {
           );
         }
       }
+
+      if (requestId) await completeDeletionRequest(requestId, deletionRequestEmail, accountType, deletionRequestName, callerAuthUserId);
 
       return jsonResponse({
         success: true,
@@ -564,6 +656,8 @@ Deno.serve(async (req) => {
           );
         }
       }
+
+      if (requestId) await completeDeletionRequest(requestId, deletionRequestEmail, accountType, deletionRequestName);
 
       return jsonResponse({
         success: true,
