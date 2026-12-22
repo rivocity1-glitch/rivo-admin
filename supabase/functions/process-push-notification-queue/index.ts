@@ -128,14 +128,38 @@ async function resolveAuthUser(recipientType: string, recipientId: string) {
   return null;
 }
 
-async function sendToFcm(projectId: string, accessToken: string, token: string, notification: any) {
+async function sendToFcm(
+  projectId: string,
+  accessToken: string,
+  token: string,
+  platform: string,
+  notification: any,
+) {
   const data: Record<string, string> = {
     notification_id: String(notification.id),
+    title: String(notification.title || "RivoCity"),
+    body: String(notification.message || "You have a new notification."),
     type: String(notification.type || "general"),
     action_url: String(notification.action_url || ""),
     reference_id: String(notification.reference_id || ""),
     metadata: JSON.stringify(notification.metadata || {}),
   };
+
+  const message: Record<string, unknown> = { token, data };
+  if (platform === "web") {
+    // Web uses data-only messages; the service worker creates the notification
+    // and attaches action_url for click-through navigation.
+    message.webpush = { headers: { TTL: "3600", Urgency: "high" } };
+  } else {
+    message.notification = {
+      title: notification.title,
+      body: notification.message,
+    };
+    message.android = { priority: "high" };
+    if (platform === "ios") {
+      message.apns = { headers: { "apns-priority": "10" }, payload: { aps: { sound: "default" } } };
+    }
+  }
 
   const response = await fetch(
     `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`,
@@ -145,17 +169,7 @@ async function sendToFcm(projectId: string, accessToken: string, token: string, 
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        message: {
-          token,
-          notification: {
-            title: notification.title,
-            body: notification.message,
-          },
-          data,
-          android: { priority: "high" },
-        },
-      }),
+      body: JSON.stringify({ message }),
     },
   );
 
@@ -200,7 +214,7 @@ async function processItem(item: QueueItem, account: ServiceAccount, accessToken
   }
 
   const { data: devices, error: deviceError } = await db.from("push_device_tokens")
-    .select("id,token")
+     .select("id,token,platform")
     .eq("auth_user_id", recipient.authUserId)
     .eq("app_id", recipient.appId)
     .eq("provider", "fcm")
@@ -215,7 +229,7 @@ async function processItem(item: QueueItem, account: ServiceAccount, accessToken
   let delivered = 0;
   const failures: string[] = [];
   for (const device of devices) {
-    const result = await sendToFcm(account.project_id, accessToken, device.token, notification);
+    const result = await sendToFcm(account.project_id, accessToken, device.token, device.platform, notification);
     if (result.ok) {
       delivered += 1;
     } else {
