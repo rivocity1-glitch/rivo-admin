@@ -132,6 +132,7 @@ async function sendToFcm(
   projectId: string,
   accessToken: string,
   token: string,
+  identifierType: string,
   platform: string,
   notification: any,
 ) {
@@ -145,7 +146,8 @@ async function sendToFcm(
     metadata: JSON.stringify(notification.metadata || {}),
   };
 
-  const message: Record<string, unknown> = { token, data };
+  const target = identifierType === "fid" ? { fid: token } : { token };
+  const message: Record<string, unknown> = { ...target, data };
   if (platform === "web") {
     // Web uses data-only messages; the service worker creates the notification
     // and attaches action_url for click-through navigation.
@@ -214,7 +216,7 @@ async function processItem(item: QueueItem, account: ServiceAccount, accessToken
   }
 
   const { data: devices, error: deviceError } = await db.from("push_device_tokens")
-     .select("id,token,platform")
+      .select("id,token,platform,identifier_type")
     .eq("auth_user_id", recipient.authUserId)
     .eq("app_id", recipient.appId)
     .eq("provider", "fcm")
@@ -229,7 +231,7 @@ async function processItem(item: QueueItem, account: ServiceAccount, accessToken
   let delivered = 0;
   const failures: string[] = [];
   for (const device of devices) {
-    const result = await sendToFcm(account.project_id, accessToken, device.token, device.platform, notification);
+    const result = await sendToFcm(account.project_id, accessToken, device.token, device.identifier_type, device.platform, notification);
     if (result.ok) {
       delivered += 1;
     } else {
