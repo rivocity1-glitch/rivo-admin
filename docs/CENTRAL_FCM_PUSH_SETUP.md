@@ -39,13 +39,15 @@ For each web app, copy its Firebase Web App config into that repository's `publi
 - `rivo-admin/public/firebase-config.js`
 - `rivocity-lane/public/firebase-config.js`
 
-Replace the `REPLACE_WITH_...` values. The Firebase web config and VAPID public key are public client configuration; **never place the Firebase service-account private key in this file**. The client uses `register()` and `onRegistered()` to store the FID, not the deprecated `getToken()` API.
+Replace the `REPLACE_WITH_...` values. The Firebase web config and VAPID public key are public client configuration; **never place the Firebase service-account private key in this file**. The client uses `register()` and `onRegistered()` to store the FID, not the deprecated `getToken()` API. The modular client SDK is loaded from Firebase's 12.14.0 CDN modules; the existing PWA `/sw.js` service worker is supplied to the registration call.
 
 Web Push requires HTTPS (localhost is suitable for local development). Browser support and permission requirements vary; test Android Chrome first. The user must explicitly click **Enable push notifications** in each web app.
 
 ## Install native dependencies
 
 Both native apps use React Native Firebase 27.0.0 and Expo SDK 57 / React Native 0.86. FID registration is enabled in the Expo Messaging config plugin; this uses the current Firebase Installation ID APIs instead of deprecated FCM registration-token APIs. The native library requires a custom development/production build; Expo Go is not supported.
+
+Use Node.js 24.12.0 or newer for dependency installation (the RN Firebase 27 dependency tree includes Firebase 13 packages with a Node 24.12 engine requirement). Expo SDK 57 itself supports Node 22.13+, but the FCM dependency tree is stricter.
 
 After pulling the feature branch, run in each app directory:
 
