@@ -52,6 +52,7 @@ language plpgsql
 security definer
 set search_path = ''
 as $
+
 declare
   v_user_id uuid := auth.uid();
   v_token_id uuid;
@@ -116,6 +117,7 @@ language plpgsql
 security definer
 set search_path = ''
 as $
+
 declare
   v_user_id uuid := auth.uid();
   v_deleted integer;
