@@ -38,59 +38,8 @@ for select to authenticated
 using (auth_user_id = (select auth.uid()));
 
 drop policy if exists push_tokens_insert_own_app on public.push_device_tokens;
-create policy push_tokens_insert_own_app
-on public.push_device_tokens
-for insert to authenticated
-with check (
-  auth_user_id = (select auth.uid())
-  and (
-    (app_id = 'customer' and exists (
-      select 1 from public.customers c where c.auth_user_id = (select auth.uid())
-    ))
-    or (app_id = 'rider' and exists (
-      select 1 from public.riders r where r.auth_user_id = (select auth.uid())
-    ))
-    or (app_id = 'vendor' and exists (
-      select 1 from public.vendors v where v.auth_user_id = (select auth.uid())
-    ))
-    or (app_id = 'admin' and exists (
-      select 1 from public.admin_users a
-      where a.auth_user_id = (select auth.uid()) and a.is_active = true
-    ))
-    or (app_id = 'lane' and (
-      exists (select 1 from public.vendor_workers w where w.auth_user_id = (select auth.uid()))
-      or exists (select 1 from public.picker_profiles p where p.auth_user_id = (select auth.uid()))
-    ))
-  )
-);
-
 drop policy if exists push_tokens_update_own_app on public.push_device_tokens;
-create policy push_tokens_update_own_app
-on public.push_device_tokens
-for update to authenticated
-using (auth_user_id = (select auth.uid()))
-with check (
-  auth_user_id = (select auth.uid())
-  and (
-    (app_id = 'customer' and exists (select 1 from public.customers c where c.auth_user_id = (select auth.uid())))
-    or (app_id = 'rider' and exists (select 1 from public.riders r where r.auth_user_id = (select auth.uid())))
-    or (app_id = 'vendor' and exists (select 1 from public.vendors v where v.auth_user_id = (select auth.uid())))
-    or (app_id = 'admin' and exists (
-      select 1 from public.admin_users a where a.auth_user_id = (select auth.uid()) and a.is_active = true
-    ))
-    or (app_id = 'lane' and (
-      exists (select 1 from public.vendor_workers w where w.auth_user_id = (select auth.uid()))
-      or exists (select 1 from public.picker_profiles p where p.auth_user_id = (select auth.uid()))
-    ))
-  )
-);
-
 drop policy if exists push_tokens_delete_own on public.push_device_tokens;
-create policy push_tokens_delete_own
-on public.push_device_tokens
-for delete to authenticated
-using (auth_user_id = (select auth.uid()));
-
 
 create or replace function public.register_push_device_token(
   p_app_id text,
@@ -127,9 +76,8 @@ begin
     when 'admin' then
       select exists(select 1 from public.admin_users a where a.auth_user_id = v_user_id and a.is_active = true) into v_allowed;
     when 'lane' then
-      select (
-        exists(select 1 from public.vendor_workers w where w.auth_user_id = v_user_id)
-        or exists(select 1 from public.picker_profiles p where p.auth_user_id = v_user_id)
+      select exists(
+        select 1 from public.vendor_workers w where w.auth_user_id = v_user_id
       ) into v_allowed;
   end case;
 
