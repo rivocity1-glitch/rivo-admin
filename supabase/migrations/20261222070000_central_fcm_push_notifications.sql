@@ -12,13 +12,14 @@ create table if not exists public.push_device_tokens (
   app_id text not null check (app_id in ('customer', 'rider', 'vendor', 'admin', 'lane')),
   platform text not null check (platform in ('android', 'ios', 'web')),
   provider text not null default 'fcm' check (provider = 'fcm'),
+  identifier_type text not null default 'token' check (identifier_type in ('token', 'fid')),
   token text not null,
   device_id text,
   is_active boolean not null default true,
   last_seen_at timestamptz not null default now(),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint push_device_tokens_app_token_key unique (app_id, token)
+  constraint push_device_tokens_app_identifier_key unique (app_id, identifier_type, token)
 );
 
 create index if not exists push_device_tokens_user_app_active_idx
@@ -45,6 +46,7 @@ create or replace function public.register_push_device_token(
   p_app_id text,
   p_platform text,
   p_token text,
+  p_identifier_type text default 'fid',
   p_device_id text default null
 )
 returns uuid
@@ -63,6 +65,7 @@ begin
   end if;
   if p_app_id not in ('customer', 'rider', 'vendor', 'admin', 'lane')
      or p_platform not in ('android', 'ios', 'web')
+     or p_identifier_type not in ('token', 'fid')
      or p_token is null or length(trim(p_token)) < 20 or length(p_token) > 4096 then
     raise exception 'Invalid push token registration';
   end if;
@@ -88,16 +91,17 @@ begin
   end if;
 
   insert into public.push_device_tokens (
-    auth_user_id, app_id, platform, provider, token, device_id,
+    auth_user_id, app_id, platform, provider, identifier_type, token, device_id,
     is_active, last_seen_at, updated_at
   )
   values (
-    v_user_id, p_app_id, p_platform, 'fcm', trim(p_token), p_device_id,
+    v_user_id, p_app_id, p_platform, 'fcm', p_identifier_type, trim(p_token), p_device_id,
     true, now(), now()
   )
-  on conflict (app_id, token) do update
+  on conflict (app_id, identifier_type, token) do update
   set auth_user_id = excluded.auth_user_id,
       platform = excluded.platform,
+      identifier_type = excluded.identifier_type,
       device_id = excluded.device_id,
       is_active = true,
       last_seen_at = now(),
@@ -135,9 +139,9 @@ begin
 end;
 $$;
 
-revoke all on function public.register_push_device_token(text, text, text, text) from public, anon;
+revoke all on function public.register_push_device_token(text, text, text, text, text) from public, anon;
 revoke all on function public.unregister_push_device_token(text, text) from public, anon;
-grant execute on function public.register_push_device_token(text, text, text, text) to authenticated;
+grant execute on function public.register_push_device_token(text, text, text, text, text) to authenticated;
 grant execute on function public.unregister_push_device_token(text, text) to authenticated;
 
 create table if not exists private.notification_push_queue (
