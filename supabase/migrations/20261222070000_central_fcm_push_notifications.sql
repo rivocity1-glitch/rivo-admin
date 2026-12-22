@@ -76,8 +76,9 @@ begin
     when 'admin' then
       select exists(select 1 from public.admin_users a where a.auth_user_id = v_user_id and a.is_active = true) into v_allowed;
     when 'lane' then
-      select exists(
-        select 1 from public.vendor_workers w where w.auth_user_id = v_user_id
+      select (
+        exists(select 1 from public.picker_profiles p where p.auth_user_id = v_user_id)
+        or exists(select 1 from public.vendor_workers w where w.auth_user_id = v_user_id)
       ) into v_allowed;
   end case;
 
