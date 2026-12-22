@@ -189,6 +189,105 @@ create trigger trg_enqueue_notification_push
 after insert on public.notifications
 for each row execute function private.enqueue_notification_push();
 
+
+create or replace function private.notify_picker_assignment_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_order_label text := coalesce(nullif(new.order_number, ''), left(new.id::text, 8));
+begin
+  if new.picker_worker_id is distinct from old.picker_worker_id then
+    if old.picker_worker_id is not null then
+      insert into public.notifications (
+        recipient_id, recipient_type, title, message, type,
+        reference_id, metadata, action_url, priority
+      )
+      values (
+        old.picker_worker_id,
+        'picker',
+        case when new.picker_worker_id is null
+          then 'Picking assignment cancelled'
+          else 'Picking assignment reassigned'
+        end,
+        case when new.picker_worker_id is null
+          then format('Your picking assignment for order #%s has been cancelled.', v_order_label)
+          else format('Order #%s has been reassigned to another Picker.', v_order_label)
+        end,
+        'picker_assignment',
+        new.id,
+        jsonb_build_object(
+          'event', case when new.picker_worker_id is null then 'cancelled' else 'reassigned' end,
+          'order_id', new.id,
+          'previous_worker_id', old.picker_worker_id,
+          'new_worker_id', new.picker_worker_id
+        ),
+        '/',
+        'high'
+      );
+    end if;
+
+    if new.picker_worker_id is not null then
+      insert into public.notifications (
+        recipient_id, recipient_type, title, message, type,
+        reference_id, metadata, action_url, priority
+      )
+      values (
+        new.picker_worker_id,
+        'picker',
+        'New picking assignment',
+        format('Order #%s has been assigned to you. Open RivoCity Lane to view the picking tasks.', v_order_label),
+        'picker_assignment',
+        new.id,
+        jsonb_build_object(
+          'event', 'assigned',
+          'order_id', new.id,
+          'previous_worker_id', old.picker_worker_id,
+          'new_worker_id', new.picker_worker_id
+        ),
+        '/',
+        'high'
+      );
+    end if;
+  elsif new.order_status is distinct from old.order_status
+        and lower(coalesce(new.order_status, '')) in ('cancelled', 'rejected')
+        and new.picker_worker_id is not null then
+    insert into public.notifications (
+      recipient_id, recipient_type, title, message, type,
+      reference_id, metadata, action_url, priority
+    )
+    values (
+      new.picker_worker_id,
+      'picker',
+      'Picking stopped for this order',
+      format('Order #%s is now %s. Stop any remaining picking work.', v_order_label, lower(new.order_status)),
+      'picker_assignment',
+      new.id,
+      jsonb_build_object(
+        'event', 'order_cancelled',
+        'order_id', new.id,
+        'order_status', new.order_status,
+        'worker_id', new.picker_worker_id
+      ),
+      '/',
+      'high'
+    );
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function private.notify_picker_assignment_change() from public, anon, authenticated;
+
+drop trigger if exists trg_notify_picker_assignment_change on public.orders;
+create trigger trg_notify_picker_assignment_change
+after update of picker_worker_id, order_status on public.orders
+for each row
+execute function private.notify_picker_assignment_change();
+
 create or replace function public.claim_notification_push_batch(p_batch_size integer default 25)
 returns table (queue_id uuid, notification_id uuid, attempt_number integer)
 language plpgsql
