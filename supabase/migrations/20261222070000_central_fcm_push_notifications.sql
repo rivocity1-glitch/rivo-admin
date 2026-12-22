@@ -51,7 +51,7 @@ returns uuid
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 
 declare
   v_user_id uuid := auth.uid();
@@ -106,7 +106,7 @@ begin
 
   return v_token_id;
 end;
-$;
+$$;
 
 create or replace function public.unregister_push_device_token(
   p_app_id text,
@@ -116,7 +116,7 @@ returns boolean
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 
 declare
   v_user_id uuid := auth.uid();
@@ -133,7 +133,7 @@ begin
   get diagnostics v_deleted = row_count;
   return v_deleted > 0;
 end;
-$;
+$$;
 
 revoke all on function public.register_push_device_token(text, text, text, text) from public, anon;
 revoke all on function public.unregister_push_device_token(text, text) from public, anon;
