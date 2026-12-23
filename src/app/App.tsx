@@ -48,6 +48,8 @@ import { PosApiTester } from "./components/pages/PosApiTester";
 
 import { NotificationService } from "../services/notificationService";
 import { BrowserNotification } from "../services/browserNotification";
+import { PushNotificationButton } from "./components/PushNotificationButton";
+import { registerWebPushForCurrentUser, unregisterWebPushForCurrentUser } from "../lib/webPushNotifications";
 
 export default function App() {
   const [session, setSession] = useState<any>(null);
@@ -261,6 +263,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!session?.auth_user_id || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    void registerWebPushForCurrentUser("admin").catch((error) => {
+      console.warn("Admin Web Push token registration failed:", error);
+    });
+  }, [session?.auth_user_id]);
+
+  useEffect(() => {
     if (session) {
       syncSupportBadgeCount();
 
@@ -291,6 +300,11 @@ export default function App() {
     const confirmation = window.confirm("Are you sure you want to sign out?");
     if (!confirmation) return;
 
+    try {
+      await unregisterWebPushForCurrentUser("admin");
+    } catch (pushCleanupError) {
+      console.warn("Admin push-token cleanup failed:", pushCleanupError);
+    }
     try {
       await supabase.auth.signOut();
     } catch (error) {
@@ -603,6 +617,7 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-4">
+            <PushNotificationButton appId="admin" />
             <button
               onClick={() =>
                 setCurrentTab("notifications")
