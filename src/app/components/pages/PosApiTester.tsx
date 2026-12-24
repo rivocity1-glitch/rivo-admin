@@ -1,8 +1,6 @@
 import { useState } from "react";
 import { AlertCircle, CheckCircle2, ExternalLink, Loader2, Link2, ShieldAlert } from "lucide-react";
 
-const DEFAULT_ENDPOINT = "https://zmlavcudkqyhjrrxibub.supabase.co/rest/v1/rpc/bb99_partner_v67";
-
 type TestResult = {
   status?: number;
   statusText?: string;
@@ -13,7 +11,7 @@ type TestResult = {
 };
 
 export function PosApiTester() {
-  const [endpoint, setEndpoint] = useState(DEFAULT_ENDPOINT);
+  const [endpoint, setEndpoint] = useState("");
   const [result, setResult] = useState<TestResult | null>(null);
   const [testing, setTesting] = useState(false);
 
@@ -31,8 +29,7 @@ export function PosApiTester() {
     setTesting(true);
     const started = performance.now();
     try {
-      // GET is deliberately used for this first, non-mutating probe.
-      // We do not send an empty POST to an unknown RPC because it could execute a write function.
+      // Safe, non-mutating connectivity probe only. Do not POST to an unknown endpoint.
       const response = await fetch(parsed.toString(), {
         method: "GET",
         headers: { Accept: "application/json" },
@@ -63,11 +60,18 @@ export function PosApiTester() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
         <div className="flex items-center gap-2 text-sm font-semibold text-[#16A34A]">
-          <Link2 className="h-4 w-4" /> External POS Integration
+          <Link2 className="h-4 w-4" /> External POS / ERP Integration
         </div>
         <h1 className="mt-2 text-2xl font-bold text-[#0F172A]">POS API Tester</h1>
         <p className="mt-1 text-sm text-[#64748B]">
-          Inspect the API URL supplied by a vendor before building product and inventory synchronisation.
+          Run a safe connectivity check on an API endpoint supplied by a vendor before planning a POS or inventory integration.
+        </p>
+      </div>
+
+      <div className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-900">
+        <p className="font-semibold">BB99 integration configured</p>
+        <p className="mt-1 text-xs leading-5">
+          The BB99 product feed integration is already connected. This utility is retained for checking additional vendor POS / ERP endpoints; it does not run inventory synchronisation or modify stock.
         </p>
       </div>
 
@@ -79,7 +83,7 @@ export function PosApiTester() {
             type="url"
             value={endpoint}
             onChange={(event) => setEndpoint(event.target.value)}
-            placeholder="https://..."
+            placeholder="https://vendor.example.com/api/..."
             className="w-full rounded-lg border border-[#CBD5E1] px-3 py-3 text-sm text-[#0F172A] outline-none focus:border-[#22C55E] focus:ring-2 focus:ring-[#22C55E]/15"
           />
         </div>
@@ -93,7 +97,7 @@ export function PosApiTester() {
             {testing ? <Loader2 className="h-4 w-4 animate-spin" /> : <ExternalLink className="h-4 w-4" />}
             {testing ? "Testing URL..." : "Test URL"}
           </button>
-          <span className="text-xs text-[#64748B]">Initial probe: GET request only</span>
+          <span className="text-xs text-[#64748B]">Safe connectivity probe: GET only</span>
         </div>
       </section>
 
@@ -102,10 +106,10 @@ export function PosApiTester() {
         <div>
           <p className="font-semibold">Safe inspection mode</p>
           <p className="mt-1 text-xs leading-5">
-            This first test sends a GET request without credentials or a request body. It will not import products,
-            change stock, or modify either database. Do not enter a service-role key or other secret into this page.
-            A GET failure does not prove the API is unusable: the RPC may require POST, authentication, parameters,
-            or browser CORS permission.
+            The tester sends a GET request without credentials or a request body. It will not import products,
+            change stock, or modify either database. Never enter a service-role key, partner token, password, or other secret here.
+            A GET failure does not prove the API is unusable: some APIs require POST, authentication, parameters,
+            or browser CORS permission. This page only checks basic reachability; it does not validate a complete POS integration.
           </p>
         </div>
       </div>
