@@ -4,6 +4,7 @@ import {
   Users,
   Store,
   Bike,
+  ClipboardList,
   Send,
   Clock,
   CheckCircle2,
@@ -21,9 +22,9 @@ import { Input } from "../ui/Input";
 import { cn } from "../../../lib/utils";
 import { supabase } from "../../../lib/supabase";
 
-type TargetAudience = "all_customers" | "all_vendors" | "all_riders" | "individual";
-type RecipientType = "customer" | "vendor" | "rider";
-type HistoryFilter = "All" | "Customers" | "Vendors" | "Riders";
+type TargetAudience = "all_customers" | "all_vendors" | "all_riders" | "all_lanes" | "individual";
+type RecipientType = "customer" | "vendor" | "rider" | "picker";
+type HistoryFilter = "All" | "Customers" | "Vendors" | "Riders" | "Lanes";
 
 interface IndividualRecipientOption {
   id: string;
@@ -48,6 +49,7 @@ const recipientTypeBadgeConfig: Record<string, { label: string; variant: any; ic
   customer: { label: "Customer", variant: "info", icon: <Users className="w-3.5 h-3.5" /> },
   vendor: { label: "Vendor", variant: "purple", icon: <Store className="w-3.5 h-3.5" /> },
   rider: { label: "Rider", variant: "warning", icon: <Bike className="w-3.5 h-3.5" /> },
+  picker: { label: "Lane", variant: "info", icon: <ClipboardList className="w-3.5 h-3.5" /> },
   admin: { label: "Admin", variant: "neutral", icon: <Bell className="w-3.5 h-3.5" /> },
 };
 
@@ -91,20 +93,24 @@ export function Notifications() {
     customers: 0,
     vendors: 0,
     riders: 0,
+    lanes: 0,
   });
 
   async function calculateAudienceMetrics() {
     try {
-      const [customersRes, vendorsRes, ridersRes] = await Promise.all([
+      const [customersRes, vendorsRes, ridersRes, lanesRes] = await Promise.all([
         supabase.from("customers").select("id", { count: "exact", head: true }),
         supabase.from("vendors").select("id", { count: "exact", head: true }),
         supabase.from("riders").select("id", { count: "exact", head: true }),
+        supabase.from("picker_profiles").select("id", { count: "exact", head: true })
+          .eq("application_status", "approved").not("auth_user_id", "is", null),
       ]);
 
       setAudienceSizes({
         customers: customersRes.count || 0,
         vendors: vendorsRes.count || 0,
         riders: ridersRes.count || 0,
+        lanes: lanesRes.count || 0,
       });
     } catch (err) {
       console.error("Failed syncing platform audience metrics:", err);
@@ -165,6 +171,24 @@ export function Notifications() {
             name: r.rider_name || "Unnamed Rider",
             type: "rider",
             detail: r.phone || r.id,
+          }));
+        } else if (individualRole === "picker") {
+          let query = supabase.from("picker_profiles")
+            .select("id, full_name, phone")
+            .eq("application_status", "approved")
+            .not("auth_user_id", "is", null)
+            .limit(20);
+          if (queryTerm) {
+            query = query.or(`full_name.ilike.%${queryTerm}%,phone.ilike.%${queryTerm}%`);
+          }
+          const { data, error } = await query;
+          if (error) throw error;
+
+          options = (data || []).map((p) => ({
+            id: p.id,
+            name: p.full_name || "Unnamed Picker",
+            type: "picker",
+            detail: p.phone || p.id,
           }));
         }
 
@@ -253,6 +277,14 @@ export function Notifications() {
         // FIXED: Select rider.id
         const { data } = await supabase.from("riders").select("id");
         if (data) targetRecipients = data.map((r) => ({ id: r.id, type: "rider" }));
+      } else if (targetAudience === "all_lanes") {
+        // Lane notifications use recipient_type="picker"; the dispatcher maps these to app_id="lane".
+        const { data, error } = await supabase.from("picker_profiles")
+          .select("id")
+          .eq("application_status", "approved")
+          .not("auth_user_id", "is", null);
+        if (error) throw error;
+        if (data) targetRecipients = data.map((p) => ({ id: p.id, type: "picker" }));
       } else if (targetAudience === "individual") {
         if (!selectedRecipient) {
           alert("Please select a recipient for Individual delivery.");
@@ -289,6 +321,7 @@ export function Notifications() {
       if (targetAudience === "all_customers") audienceDisplayLabel = "All Customers";
       else if (targetAudience === "all_vendors") audienceDisplayLabel = "All Vendors";
       else if (targetAudience === "all_riders") audienceDisplayLabel = "All Riders";
+      else if (targetAudience === "all_lanes") audienceDisplayLabel = "All Lane Pickers";
       else audienceDisplayLabel = `Individual (${selectedRecipient?.name || "Recipient"})`;
 
       setSuccessDetails({
@@ -326,6 +359,7 @@ export function Notifications() {
     if (activeFilter === "Customers") return rowType === "customer";
     if (activeFilter === "Vendors") return rowType === "vendor";
     if (activeFilter === "Riders") return rowType === "rider";
+    if (activeFilter === "Lanes") return rowType === "picker";
 
     return true;
   });
@@ -334,7 +368,7 @@ export function Notifications() {
     <div className="space-y-6">
       <PageHeader
         title="Notifications"
-        description="Broadcast live push notifications directly to verified platform customers, vendors, and riders."
+        description="Broadcast live push notifications to customers, vendors, riders, and Lane pickers."
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 relative z-10">
@@ -416,6 +450,24 @@ export function Notifications() {
 
                   <button
                     type="button"
+                    onClick={() => setTargetAudience("all_lanes")}
+                    className={cn(
+                      "flex flex-col items-start gap-1 p-3 rounded-xl border text-left transition-all duration-150 cursor-pointer",
+                      targetAudience === "all_lanes"
+                        ? "border-emerald-500 bg-emerald-50/60 text-emerald-700 shadow-2xs font-semibold"
+                        : "border-slate-200 text-slate-600 hover:bg-slate-50 hover:border-slate-300"
+                    )}
+                  >
+                    <div className="flex items-center gap-2 text-xs font-bold">
+                      <ClipboardList className="w-3.5 h-3.5" /> All Lane Pickers
+                    </div>
+                    <span className="text-[10px] text-slate-400 font-medium pl-5">
+                      {audienceSizes.lanes.toLocaleString()} approved
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setTargetAudience("individual")}
                     className={cn(
                       "flex flex-col items-start justify-center p-3 rounded-xl border text-left transition-all duration-150 cursor-pointer",
@@ -441,8 +493,8 @@ export function Notifications() {
                     <label className="text-[10px] font-bold text-slate-500 block mb-2 uppercase tracking-wider">
                       Recipient Role
                     </label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(["customer", "vendor", "rider"] as RecipientType[]).map((role) => (
+                    <div className="grid grid-cols-4 gap-2">
+                      {(["customer", "vendor", "rider", "picker"] as RecipientType[]).map((role) => (
                         <button
                           key={role}
                           type="button"
@@ -625,7 +677,7 @@ export function Notifications() {
 
               {/* Filter Chips */}
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-                {(["All", "Customers", "Vendors", "Riders"] as HistoryFilter[]).map(
+                {(["All", "Customers", "Vendors", "Riders", "Lanes"] as HistoryFilter[]).map(
                   (filter) => (
                     <button
                       key={filter}
