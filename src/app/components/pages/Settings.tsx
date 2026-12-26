@@ -7,6 +7,7 @@ import { PageHeader } from "../ui/PageHeader";
 import { Modal } from "../ui/Modal";
 import { cn } from "../../../lib/utils";
 import { supabase } from "../../../lib/supabase";
+import { unregisterWebPushForCurrentUser } from "../../../lib/webPushNotifications";
 
 type SettingsTab = "platform" | "admin_users" | "security";
 
@@ -485,6 +486,11 @@ export function Settings() {
  async function handleSignOutTrigger() {
  try {
  setIsSaving(true);
+ try {
+ await unregisterWebPushForCurrentUser("admin");
+ } catch (pushCleanupError) {
+ console.warn("Admin push-token cleanup failed:", pushCleanupError);
+ }
  const { error } = await supabase.auth.signOut();
  if (error) throw error;
  triggerToast("Signed out successfully.");

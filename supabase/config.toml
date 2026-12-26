@@ -34,3 +34,8 @@ entrypoint = "./functions/create-sub-admin/index.ts"
 enabled = true
 verify_jwt = true
 entrypoint = "./functions/process-push-notification-queue/index.ts"
+
+[functions.lane-notifications]
+enabled = true
+verify_jwt = true
+entrypoint = "./functions/lane-notifications/index.ts"
