@@ -200,8 +200,24 @@ async function sendToFcm(
   if (!response.ok) {
     const error = body?.error;
     const code = String(error?.details?.[0]?.errorCode || error?.status || "");
-    const invalidToken = code === "UNREGISTERED";
-    return { ok: false, invalidToken, error: String(error?.message || `FCM request failed (${response.status})`) };
+    const errorMessage = String(error?.message || `FCM request failed (${response.status})`);
+    const normalizedMessage = errorMessage.toLowerCase();
+    const invalidToken = code === "UNREGISTERED"
+      || code === "NOT_FOUND"
+      || normalizedMessage === "notregistered"
+      || normalizedMessage.includes("not registered")
+      || normalizedMessage.includes("unregistered");
+    const permanentFailure = invalidToken || code === "INVALID_ARGUMENT";
+    console.warn("FCM delivery rejected", {
+      targetProjectId: projectId,
+      identifierType,
+      platform,
+      httpStatus: response.status,
+      fcmStatus: String(error?.status || ""),
+      fcmErrorCode: code,
+      errorMessage,
+    });
+    return { ok: false, invalidToken, permanentFailure, error: errorMessage };
   }
   return { ok: true, messageId: body?.name as string | undefined };
 }
@@ -250,13 +266,18 @@ async function processItem(item: QueueItem, account: ServiceAccount, accessToken
   }
 
   let delivered = 0;
+  let allPermanentFailures = true;
   const failures: string[] = [];
   for (const device of devices) {
     const result = await sendToFcm(account.project_id, accessToken, device.token, device.identifier_type, device.platform, notification);
     if (result.ok) {
       delivered += 1;
+      allPermanentFailures = false;
     } else {
       failures.push(result.error || "FCM delivery failed");
+      if (!result.permanentFailure) {
+        allPermanentFailures = false;
+      }
       if (result.invalidToken) {
         await db.from("push_device_tokens")
           .update({ is_active: false, updated_at: new Date().toISOString() })
@@ -270,8 +291,9 @@ async function processItem(item: QueueItem, account: ServiceAccount, accessToken
     return "sent";
   }
 
-  await completeQueue(item.queue_id, item.attempt_number >= 5 ? "failed" : "retry", failures.join("; ").slice(0, 2000) || "All FCM deliveries failed.");
-  return "retry";
+  const finalStatus = allPermanentFailures || item.attempt_number >= 5 ? "failed" : "retry";
+  await completeQueue(item.queue_id, finalStatus, failures.join("; ").slice(0, 2000) || "All FCM deliveries failed.");
+  return finalStatus;
 }
 
 Deno.serve(async (req: Request) => {

@@ -26,6 +26,7 @@ import { Vendors } from "./components/pages/Vendors";
 import { Riders } from "./components/pages/Riders";
 import { Pickers } from "./components/pages/Pickers";
 import { Login } from "./components/pages/Login";
+import { ResetPassword } from "./components/pages/ResetPassword";
 import { Customers } from "./components/pages/Customers";
 import { Orders } from "./components/pages/Orders";
 import { Settlements } from "./components/pages/Settlements";
@@ -52,8 +53,14 @@ import { PushNotificationButton } from "./components/PushNotificationButton";
 import { registerWebPushForCurrentUser, unregisterWebPushForCurrentUser } from "../lib/webPushNotifications";
 
 export default function App() {
+  const isRecoveryRoute = () =>
+    window.location.pathname === "/reset-password" ||
+    window.location.hash.includes("type=recovery");
+
   const [session, setSession] = useState<any>(null);
-  const [isInitializing, setIsInitializing] = useState(true);
+  const [inResetPassword, setInResetPassword] = useState<boolean>(() => isRecoveryRoute());
+  const [startLoginInForgotMode, setStartLoginInForgotMode] = useState(false);
+  const [isInitializing, setIsInitializing] = useState(() => !isRecoveryRoute());
   const [currentTab, setCurrentTab] = useState("dashboard");
   const [supportBadge, setSupportBadge] = useState<{
     count: number;
@@ -226,6 +233,14 @@ export default function App() {
     let mounted = true;
 
     async function restoreAdminSession() {
+      if (isRecoveryRoute()) {
+        if (mounted) {
+          setInResetPassword(true);
+          setIsInitializing(false);
+        }
+        return;
+      }
+
       try {
         const { data: { user }, error: authError } = await supabase.auth.getUser();
         if (authError) throw authError;
@@ -249,7 +264,14 @@ export default function App() {
     }
 
     restoreAdminSession();
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, authSession) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, authSession) => {
+      if (event === "PASSWORD_RECOVERY") {
+        if (mounted) {
+          setInResetPassword(true);
+          setIsInitializing(false);
+        }
+        return;
+      }
       if (!authSession) {
         localStorage.removeItem("rivo_admin_session");
         if (mounted) setSession(null);
@@ -345,8 +367,27 @@ export default function App() {
     );
   }
 
+  if (inResetPassword) {
+    return (
+      <ResetPassword
+        onComplete={() => {
+          setStartLoginInForgotMode(false);
+          setInResetPassword(false);
+          setSession(null);
+          window.history.replaceState({}, "", "/");
+        }}
+        onRequestNewLink={() => {
+          setStartLoginInForgotMode(true);
+          setInResetPassword(false);
+          setSession(null);
+          window.history.replaceState({}, "", "/");
+        }}
+      />
+    );
+  }
+
   if (!session) {
-    return <Login />;
+    return <Login initialForgotMode={startLoginInForgotMode} />;
   }
 
   const navItems = [
