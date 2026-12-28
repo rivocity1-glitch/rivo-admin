@@ -158,11 +158,13 @@ async function sendToFcm(
   platform: string,
   notification: any,
 ) {
+  const isHighPriority = String(notification.priority || "").toLowerCase() === "high";
   const data: Record<string, string> = {
     notification_id: String(notification.id),
     title: String(notification.title || "RivoCity").slice(0, 120),
     body: String(notification.message || "You have a new notification.").slice(0, 1000),
     type: String(notification.type || "general").slice(0, 64),
+    priority: isHighPriority ? "high" : "normal",
     action_url: String(notification.action_url || "").slice(0, 1024),
     reference_id: String(notification.reference_id || "").slice(0, 128),
   };
@@ -172,13 +174,19 @@ async function sendToFcm(
   if (platform === "web") {
     // Web uses data-only messages; the service worker creates the notification
     // and attaches action_url for click-through navigation.
-    message.webpush = { headers: { TTL: "3600", Urgency: "high" } };
+    message.webpush = { headers: { TTL: "3600", Urgency: isHighPriority ? "high" : "normal" } };
   } else {
     message.notification = {
       title: data.title,
       body: data.body,
     };
-    message.android = { priority: "high" };
+    message.android = {
+      priority: "high",
+      notification: {
+        sound: "default",
+        notification_priority: isHighPriority ? "PRIORITY_HIGH" : "PRIORITY_DEFAULT",
+      },
+    };
     if (platform === "ios") {
       message.apns = { headers: { "apns-priority": "10" }, payload: { aps: { sound: "default" } } };
     }
@@ -217,7 +225,8 @@ async function sendToFcm(
       fcmErrorCode: code,
       errorMessage,
     });
-    return { ok: false, invalidToken, permanentFailure, error: errorMessage };
+    const formattedError = code ? `${code}: ${errorMessage}` : errorMessage;
+    return { ok: false, invalidToken, permanentFailure, error: formattedError };
   }
   return { ok: true, messageId: body?.name as string | undefined };
 }
@@ -233,7 +242,7 @@ async function completeQueue(queueId: string, result: "sent" | "skipped" | "retr
 
 async function processItem(item: QueueItem, account: ServiceAccount, accessToken: string) {
   const { data: notification, error: notificationError } = await db.from("notifications")
-    .select("id,recipient_id,recipient_type,title,message,type,reference_id,metadata,action_url,deleted_at")
+    .select("id,recipient_id,recipient_type,title,message,type,priority,reference_id,metadata,action_url,deleted_at")
     .eq("id", item.notification_id)
     .maybeSingle();
 
