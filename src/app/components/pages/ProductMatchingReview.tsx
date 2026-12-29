@@ -172,14 +172,14 @@ export default function ProductMatchingReview() {
   return <section className="space-y-5">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div><p className="text-xs font-bold uppercase tracking-widest text-emerald-700">RivoCity Admin</p>
-        <h1 className="mt-1 text-2xl font-bold text-slate-900">Product Matching Review</h1>
-        <p className="mt-1 max-w-3xl text-sm text-slate-500">Review unlinked vendor listings against the shared master catalogue. Only exact identity matches are suggested; approval links the listing and safely learns a new alias.</p>
+        <h1 className="mt-1 text-2xl font-bold text-slate-900">Legacy Product Link Repair</h1>
+        <p className="mt-1 max-w-3xl text-sm text-slate-500">Repair legacy vendor listings that predate mandatory universal-catalogue linking. New vendor products are linked during creation and should never enter this exception queue.</p>
       </div>
       <button onClick={() => void load(true)} disabled={loading || refreshing} className="inline-flex items-center gap-2 rounded-xl border bg-white px-3 py-2.5 text-sm font-semibold"><RefreshCw size={16} className={refreshing ? "animate-spin" : ""}/> Refresh</button>
     </header>
     {notice && <div className="rounded-xl border bg-white p-3 text-sm text-slate-700">{notice}</div>}
     <div className="grid gap-3 sm:grid-cols-3">
-      <div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">Unlinked vendor listings loaded</p><p className="mt-1 text-2xl font-bold">{vendors.length.toLocaleString()}</p></div>
+      <div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">Legacy unlinked listings</p><p className="mt-1 text-2xl font-bold">{vendors.length.toLocaleString()}</p></div>
       <div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">Listings with exact candidates</p><p className="mt-1 text-2xl font-bold">{withMatches.toLocaleString()}</p></div>
       <div className="rounded-xl border bg-white p-4"><p className="text-xs text-slate-500">Master products searched</p><p className="mt-1 text-2xl font-bold">{masters.length.toLocaleString()}</p></div>
     </div>
@@ -187,7 +187,7 @@ export default function ProductMatchingReview() {
     <div className="rounded-xl border bg-white">
       <div className="border-b p-3"><div className="relative"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search unlinked vendor product, brand, barcode or vendor ID" className="h-10 w-full rounded-lg border pl-9 pr-3 text-sm"/></div></div>
       {loading ? <div className="p-10 text-center text-sm text-slate-500"><Loader2 className="mx-auto mb-2 animate-spin"/>Loading matching queue…</div> :
-        visible.length === 0 ? <div className="p-10 text-center text-sm text-slate-500">No unlinked vendor listings match this search.</div> :
+        visible.length === 0 ? <div className="p-10 text-center text-sm text-slate-500">No legacy unlinked listings need repair.</div> :
         <div className="divide-y">{visible.map(row => {
           const found = candidates.get(row.id) || [];
           const manualQuery = (manual[row.id] || "").trim().toLowerCase();
