@@ -474,7 +474,7 @@ export function Settlements() {
             }
 
             const qrFile = (files || []).find((file) =>
-              /\\.(png|jpe?g|webp)$/i.test(file.name)
+              /\.(png|jpe?g|webp)$/i.test(file.name)
             );
             if (qrFile) {
               const objectPath = `${vendor.id}/${qrFile.name}`;
@@ -488,7 +488,22 @@ export function Settlements() {
 
         setVendorQrById(qrByVendor);
         setVendorProfilesById(profilesByVendor);
-        setRiders((ridersResult.data || []) as Rider[]);
+        const resolvedRiders = await Promise.all(((ridersResult.data || []) as Rider[]).map(async (rider) => {
+          const rawQr = String(rider.qr_code_url || "").trim();
+          if (!rawQr) return rider;
+          let objectPath = rawQr;
+          try {
+            if (/^https?:\/\//i.test(objectPath)) {
+              const parsed = new URL(objectPath);
+              const match = parsed.pathname.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/rider-documents\/(.+)$/);
+              if (match) objectPath = decodeURIComponent(match[1]); else return rider;
+            } else objectPath = objectPath.replace(/^\/+/, "").replace(/^rider-documents\//, "");
+            const { data: signed, error: signError } = await supabase.storage.from("rider-documents").createSignedUrl(objectPath, 3600);
+            if (signError || !signed?.signedUrl) return rider;
+            return { ...rider, qr_code_url: signed.signedUrl };
+          } catch (qrError) { console.warn("Unable to resolve rider payment QR:", rider.id, qrError); return rider; }
+        }));
+        setRiders(resolvedRiders);
         setCustomers((customersResult.data || []) as any[]);
         setOrders((ordersResult.data || []) as Order[]);
         setRiderCollections((riderCollectionsResult.data || []) as Array<{ order_id: string; status: string }>);
@@ -2689,90 +2704,37 @@ export function Settlements() {
                   </div>
                 </div>
 
+                <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 p-3">
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <div><div className="text-[9px] font-bold uppercase text-slate-500">Payout amount</div><div className="mt-1 text-base font-black text-emerald-700">{money(selectedSettlement.amount)}</div></div>
+                    <div><div className="text-[9px] font-bold uppercase text-slate-500">Orders</div><div className="mt-1 text-base font-black text-slate-900">{selectedSettlement.order_ids?.length || 0}</div></div>
+                    <div><div className="text-[9px] font-bold uppercase text-slate-500">Settlement</div><div className="mt-1 text-xs font-semibold text-slate-700">{normalizeStatus(selectedSettlement.status)}</div></div>
+                  </div>
+                </div>
                 {selectedType === "vendor" && (() => {
                   const vendorId = (selectedSettlement as VendorSettlement).vendor_id;
                   const vendor = vendorMap.get(vendorId);
                   const profile = vendorProfilesById[vendorId];
                   const qr = profile?.qr_code_url || vendorQrById[vendorId] || vendor?.qr_code_url;
-                  const value = (...items: unknown[]) => items.find((item) => typeof item === "string" && item.trim()) as string | undefined;
-                  const ownerName = value(profile?.owner_name, profile?.account_holder_name, vendor?.owner_name);
-                  const phone = value(profile?.phone, profile?.mobile_number, profile?.contact_number, vendor?.phone, vendor?.mobile_number, vendor?.contact_number);
-                  const email = value(profile?.email, vendor?.email);
-                  const accountHolder = value(profile?.account_holder_name, vendor?.account_holder_name);
-                  const bankName = value(profile?.bank_name, vendor?.bank_name);
-                  const accountNumber = value(profile?.account_number, vendor?.account_number);
-                  const ifsc = value(profile?.ifsc_code, vendor?.ifsc_code);
-                  const upi = value(profile?.upi_id, vendor?.upi_id);
-                  const hasBankDetails = Boolean(accountHolder || bankName || accountNumber || ifsc || upi);
-                  return (
-                    <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 space-y-4">
-                      <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Vendor Payment Details</div>
-                      <div className="grid grid-cols-2 gap-3 text-xs">
-                        <div><div className="text-[9px] uppercase text-slate-400">Store</div><div className="font-semibold break-words">{vendor?.shop_name || profile?.store_name || "—"}</div></div>
-                        <div><div className="text-[9px] uppercase text-slate-400">Owner / Account Name</div><div className="font-semibold break-words">{ownerName || accountHolder || "—"}</div></div>
-                        <div><div className="text-[9px] uppercase text-slate-400">Mobile Number</div><div className="font-semibold break-words">{phone || "—"}</div></div>
-                        <div><div className="text-[9px] uppercase text-slate-400">Email</div><div className="font-semibold break-words">{email || "—"}</div></div>
-                      </div>
-                      <div className="border-t border-gray-200 pt-3">
-                        <div className="text-[9px] font-black uppercase text-slate-400 mb-2">Bank / UPI Details</div>
-                        <div className="grid grid-cols-2 gap-3 text-xs">
-                          {[
-                            ["Account Holder", accountHolder],
-                            ["Bank Name", bankName],
-                            ["Account Number", accountNumber],
-                            ["IFSC Code", ifsc],
-                            ["UPI ID", upi],
-                          ].map(([label, fieldValue]) => (
-                            <div key={String(label)}>
-                              <div className="text-[9px] uppercase text-slate-400">{label}</div>
-                              <div className={`font-semibold break-words ${fieldValue ? "text-slate-900" : "text-slate-300"}`}>{fieldValue || "—"}</div>
-                            </div>
-                          ))}
-                        </div>
-                        {!hasBankDetails && <p className="text-xs text-amber-700">Vendor has not saved any bank or UPI payment details yet.</p>}
-                      </div>
-                      <div className="border-t border-gray-200 pt-3">
-                        <div className="text-[10px] font-black uppercase tracking-wider text-slate-500 mb-3">Vendor Payment QR</div>
-                        {qr ? (
-                          <div className="flex flex-col items-center gap-2">
-                            <img src={qr} alt="Vendor uploaded payment QR" className="w-44 h-44 object-contain rounded-lg border border-gray-200 bg-white p-2" />
-                            <a href={qr} target="_blank" rel="noreferrer" className="text-xs font-bold text-emerald-700 underline">Open full-size QR</a>
-                          </div>
-                        ) : <p className="text-xs text-amber-700">No vendor payment QR has been uploaded for this store.</p>}
-                      </div>
-                    </div>
-                  );
+                  const details = [["Account holder", profile?.account_holder_name || vendor?.account_holder_name], ["Bank", profile?.bank_name || vendor?.bank_name], ["Account number", profile?.account_number || vendor?.account_number], ["IFSC", profile?.ifsc_code || vendor?.ifsc_code], ["UPI ID", profile?.upi_id || vendor?.upi_id]].filter(([, value]) => typeof value === "string" && value.trim());
+                  if (!details.length && !qr) return null;
+                  return <div className="rounded-xl border bg-white p-3 space-y-3"><div className="text-[10px] font-black uppercase text-slate-500">Vendor payment details</div>
+                    {details.length ? <div className="grid grid-cols-2 gap-2 text-xs">{details.map(([label, value]) => <div key={String(label)}><div className="text-[9px] uppercase text-slate-400">{label}</div><div className="break-all font-semibold">{value}</div></div>)}</div> : null}
+                    {qr ? <div className="border-t pt-2 flex items-center gap-3"><img src={qr} alt="Vendor payment QR" className="h-20 w-20 rounded-lg border bg-white object-contain p-1" /><a href={qr} target="_blank" rel="noreferrer" className="text-xs font-bold text-emerald-700 underline">Open payment QR</a></div> : null}</div>;
                 })()}
-
                 {selectedType === "rider" && (() => {
                   const rider = riderMap.get((selectedSettlement as RiderSettlement).rider_id);
-                  const hasPaymentDetails = Boolean(rider?.account_holder_name || rider?.bank_name || rider?.account_number || rider?.ifsc_code || rider?.upi_id || rider?.qr_code_url);
-                  return (
-                    <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 space-y-3">
-                      <div className="text-[10px] font-black uppercase tracking-wider text-slate-500">Rider Payment Details</div>
-                      <div className="grid grid-cols-2 gap-3 text-xs">
-                        <div><div className="text-[9px] uppercase text-slate-400">Rider Name</div><div className="font-semibold break-words">{rider?.rider_name || "—"}</div></div>
-                        <div><div className="text-[9px] uppercase text-slate-400">Mobile Number</div><div className="font-semibold break-words">{rider?.phone || "—"}</div></div>
-                        <div className="col-span-2"><div className="text-[9px] uppercase text-slate-400">Email</div><div className="font-semibold break-words">{rider?.email || "—"}</div></div>
-                      </div>
-                      {!hasPaymentDetails && <p className="text-xs text-amber-700">No bank, UPI, or QR details are saved on this rider's record.</p>}
-                      {(rider?.account_holder_name || rider?.bank_name || rider?.account_number || rider?.ifsc_code) && (
-                        <div className="grid grid-cols-2 gap-3 text-xs">
-                          <div><div className="text-[9px] uppercase text-slate-400">Account Holder</div><div className="font-semibold break-words">{rider?.account_holder_name || "—"}</div></div>
-                          <div><div className="text-[9px] uppercase text-slate-400">Bank</div><div className="font-semibold break-words">{rider?.bank_name || "—"}</div></div>
-                          <div><div className="text-[9px] uppercase text-slate-400">Account Number</div><div className="font-semibold break-all">{rider?.account_number || "—"}</div></div>
-                          <div><div className="text-[9px] uppercase text-slate-400">IFSC</div><div className="font-semibold">{rider?.ifsc_code || "—"}</div></div>
-                        </div>
-                      )}
-                      {rider?.upi_id && <div className="text-xs"><span className="text-slate-400">UPI ID: </span><span className="font-semibold">{rider.upi_id}</span></div>}
-                      {rider?.qr_code_url && <div className="flex flex-col items-center gap-2"><img src={rider.qr_code_url} alt="Rider payment QR" className="h-44 w-44 rounded-lg border border-gray-200 bg-white p-2 object-contain" /><a href={rider.qr_code_url} target="_blank" rel="noreferrer" className="text-xs font-bold text-emerald-700 underline">Open full-size QR</a></div>}
-                    </div>
-                  );
+                  const details = [["Account holder", rider?.account_holder_name], ["Bank", rider?.bank_name], ["Account number", rider?.account_number], ["IFSC", rider?.ifsc_code], ["UPI ID", rider?.upi_id]].filter(([, value]) => typeof value === "string" && value.trim());
+                  const qr = rider?.qr_code_url;
+                  if (!details.length && !qr) return null;
+                  return <div className="rounded-xl border bg-white p-3 space-y-3"><div className="text-[10px] font-black uppercase text-slate-500">Rider payment details</div>
+                    {details.length ? <div className="grid grid-cols-2 gap-2 text-xs">{details.map(([label, value]) => <div key={String(label)}><div className="text-[9px] uppercase text-slate-400">{label}</div><div className="break-all font-semibold">{value}</div></div>)}</div> : null}
+                    {qr ? <div className="border-t pt-2 flex items-center gap-3"><img src={qr} alt="Rider payment QR" className="h-20 w-20 rounded-lg border bg-white object-contain p-1" /><a href={qr} target="_blank" rel="noreferrer" className="text-xs font-bold text-emerald-700 underline">Open payment QR</a></div> : null}</div>;
                 })()}
 
                 <div>
                   <label className="block text-[10px] font-black uppercase tracking-wider text-slate-500 mb-1.5">
-                    Payment Method
+                    
                   </label>
 
                   <select
