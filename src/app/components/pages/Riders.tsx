@@ -307,6 +307,71 @@ function PortalDropdown({
   );
 }
 
+// Rider KYC files live in the private rider-documents bucket. Stored values
+// may be legacy public URLs or plain object paths; always resolve them through
+// a short-lived signed URL before rendering in the admin portal.
+async function resolveRiderDocumentUrl(value?: string | null): Promise<string> {
+  if (!value) return "";
+
+  let objectPath = value.trim();
+  if (!objectPath) return "";
+
+  try {
+    if (/^https?:\/\//i.test(objectPath)) {
+      const parsed = new URL(objectPath);
+      const match = parsed.pathname.match(
+        /\/storage\/v1\/object\/(?:public|sign|authenticated)\/[^/]+\/(.+)$/
+      );
+      if (!match) return objectPath;
+      objectPath = decodeURIComponent(match[1]);
+    } else {
+      objectPath = objectPath.replace(/^\/+/, "");
+      const bucketPrefix = "rider-documents/";
+      if (objectPath.startsWith(bucketPrefix)) {
+        objectPath = objectPath.slice(bucketPrefix.length);
+      }
+    }
+
+    // Check object existence before requesting a signed URL. Legacy rows can
+    // reference files that were never uploaded or have since been removed.
+    const pathParts = objectPath.split("/");
+    const fileName = pathParts.pop();
+    const folderPath = pathParts.join("/");
+
+    if (!fileName) return "";
+
+    const { data: listedObjects, error: listError } = await supabase.storage
+      .from("rider-documents")
+      .list(folderPath, {
+        search: fileName,
+        limit: 100,
+      });
+
+    if (listError) {
+      console.error("Unable to check rider KYC document:", listError);
+      return "";
+    }
+
+    if (!listedObjects?.some((item) => item.name === fileName)) {
+      return "";
+    }
+
+    const { data, error } = await supabase.storage
+      .from("rider-documents")
+      .createSignedUrl(objectPath, 60 * 60);
+
+    if (error || !data?.signedUrl) {
+      console.error("Unable to sign existing rider KYC document URL:", error);
+      return "";
+    }
+
+    return data.signedUrl;
+  } catch (error) {
+    console.error("Unable to resolve rider KYC document URL:", error);
+    return "";
+  }
+}
+
 export function Riders() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] =
@@ -677,11 +742,41 @@ export function Riders() {
           }
         );
 
-      setRiderList(mapped);
+      const resolvedMapped = await Promise.all(
+        mapped.map(async (rider) => {
+          const [
+            selfiePhotoUrl,
+            profilePhotoUrl,
+            aadhaarFrontUrl,
+            aadhaarBackUrl,
+            panDocumentUrl,
+            drivingLicenseDocumentUrl,
+          ] = await Promise.all([
+            resolveRiderDocumentUrl(rider.selfie_photo_url),
+            resolveRiderDocumentUrl(rider.profile_photo_url),
+            resolveRiderDocumentUrl(rider.aadhaar_front_url),
+            resolveRiderDocumentUrl(rider.aadhaar_back_url),
+            resolveRiderDocumentUrl(rider.pan_document_url),
+            resolveRiderDocumentUrl(rider.driving_license_document_url),
+          ]);
+
+          return {
+            ...rider,
+            selfie_photo_url: selfiePhotoUrl,
+            profile_photo_url: profilePhotoUrl,
+            aadhaar_front_url: aadhaarFrontUrl,
+            aadhaar_back_url: aadhaarBackUrl,
+            pan_document_url: panDocumentUrl,
+            driving_license_document_url: drivingLicenseDocumentUrl,
+          };
+        })
+      );
+
+      setRiderList(resolvedMapped);
 
       if (viewRider) {
         const freshTarget =
-          mapped.find(
+          resolvedMapped.find(
             (r) =>
               r.id === viewRider.id
           );
@@ -695,7 +790,7 @@ export function Riders() {
 
       if (kycRider) {
         const freshKycTarget =
-          mapped.find(
+          resolvedMapped.find(
             (r) =>
               r.id === kycRider.id
           );

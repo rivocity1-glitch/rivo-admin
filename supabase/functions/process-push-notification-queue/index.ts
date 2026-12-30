@@ -15,7 +15,7 @@ type ServiceAccount = {
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "content-type, x-push-dispatch-secret",
+  "Access-Control-Allow-Headers": "content-type, x-push-dispatch-secret, authorization, apikey",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
@@ -32,6 +32,8 @@ const db = createClient(supabaseUrl, serviceRoleKey, {
 });
 
 let cachedAccessToken: { value: string; expiresAt: number } | null = null;
+const FCM_REQUEST_TIMEOUT_MS = 8000;
+const BATCH_CONCURRENCY = 8;
 
 function base64Url(bytes: Uint8Array): string {
   let binary = "";
@@ -158,13 +160,12 @@ async function sendToFcm(
   platform: string,
   notification: any,
 ) {
-  const isHighPriority = String(notification.priority || "").toLowerCase() === "high";
   const data: Record<string, string> = {
     notification_id: String(notification.id),
     title: String(notification.title || "RivoCity").slice(0, 120),
     body: String(notification.message || "You have a new notification.").slice(0, 1000),
     type: String(notification.type || "general").slice(0, 64),
-    priority: isHighPriority ? "high" : "normal",
+    priority: "normal",
     action_url: String(notification.action_url || "").slice(0, 1024),
     reference_id: String(notification.reference_id || "").slice(0, 128),
   };
@@ -172,19 +173,22 @@ async function sendToFcm(
   const target = identifierType === "fid" ? { fid: token } : { token };
   const message: Record<string, unknown> = { ...target, data };
   if (platform === "web") {
-    // Web uses data-only messages; the service worker creates the notification
-    // and attaches action_url for click-through navigation.
-    message.webpush = { headers: { TTL: "3600", Urgency: isHighPriority ? "high" : "normal" } };
+    // Web uses data-only messages; the service worker displays a normal shade notification.
+    message.webpush = { headers: { TTL: "3600", Urgency: "normal" } };
   } else {
     message.notification = {
       title: data.title,
       body: data.body,
     };
+    // Keep FCM transport priority high so Doze devices wake promptly while using
+    // normal notification_priority so Android places alerts calmly in the shade
+    // without intrusive heads-up or full-screen popups for routine order updates.
     message.android = {
       priority: "high",
       notification: {
         sound: "default",
-        notification_priority: isHighPriority ? "PRIORITY_HIGH" : "PRIORITY_DEFAULT",
+        notification_priority: "PRIORITY_DEFAULT",
+        tag: data.notification_id,
       },
     };
     if (platform === "ios") {
@@ -192,17 +196,28 @@ async function sendToFcm(
     }
   }
 
-  const response = await fetch(
-    `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), FCM_REQUEST_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(
+      `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ message }),
+        signal: controller.signal,
       },
-      body: JSON.stringify({ message }),
-    },
-  );
+    );
+  } catch (err) {
+    clearTimeout(timeout);
+    const reason = err instanceof Error ? err.message : "Network error contacting FCM";
+    return { ok: false, invalidToken: false, permanentFailure: false, error: reason };
+  }
+  clearTimeout(timeout);
 
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -217,6 +232,8 @@ async function sendToFcm(
       || normalizedMessage.includes("unregistered");
     const permanentFailure = invalidToken || code === "INVALID_ARGUMENT";
     console.warn("FCM delivery rejected", {
+      notificationId: notification.id,
+      recipientType: notification.recipient_type,
       targetProjectId: projectId,
       identifierType,
       platform,
@@ -231,7 +248,11 @@ async function sendToFcm(
   return { ok: true, messageId: body?.name as string | undefined };
 }
 
-async function completeQueue(queueId: string, result: "sent" | "skipped" | "retry" | "failed", errorMessage: string | null) {
+async function completeQueue(
+  queueId: string,
+  result: "sent" | "skipped" | "retry" | "failed",
+  errorMessage: string | null,
+) {
   const { error } = await db.rpc("complete_notification_push", {
     p_queue_id: queueId,
     p_result: result,
@@ -262,7 +283,7 @@ async function processItem(item: QueueItem, account: ServiceAccount, accessToken
   }
 
   const { data: devices, error: deviceError } = await db.from("push_device_tokens")
-      .select("id,token,platform,identifier_type")
+    .select("id,token,platform,identifier_type")
     .eq("auth_user_id", recipient.authUserId)
     .eq("app_id", recipient.appId)
     .eq("provider", "fcm")
@@ -270,15 +291,37 @@ async function processItem(item: QueueItem, account: ServiceAccount, accessToken
   if (deviceError) throw deviceError;
 
   if (!devices?.length) {
+    console.info("Push skipped: no active device token", {
+      queueId: item.queue_id,
+      notificationId: notification.id,
+      recipientType: notification.recipient_type,
+      appId: recipient.appId,
+    });
     await completeQueue(item.queue_id, "skipped", "Recipient has no active FCM device token.");
     return "skipped";
   }
 
+  // Send to all active devices for this recipient in parallel.
+  const results = await Promise.all(
+    devices.map(async (device) => ({
+      device,
+      result: await sendToFcm(
+        account.project_id,
+        accessToken,
+        device.token,
+        device.identifier_type,
+        device.platform,
+        notification,
+      ),
+    })),
+  );
+
   let delivered = 0;
   let allPermanentFailures = true;
   const failures: string[] = [];
-  for (const device of devices) {
-    const result = await sendToFcm(account.project_id, accessToken, device.token, device.identifier_type, device.platform, notification);
+  const invalidTokenIds: string[] = [];
+
+  for (const { device, result } of results) {
     if (result.ok) {
       delivered += 1;
       allPermanentFailures = false;
@@ -288,20 +331,49 @@ async function processItem(item: QueueItem, account: ServiceAccount, accessToken
         allPermanentFailures = false;
       }
       if (result.invalidToken) {
-        await db.from("push_device_tokens")
-          .update({ is_active: false, updated_at: new Date().toISOString() })
-          .eq("id", device.id);
+        invalidTokenIds.push(device.id);
       }
     }
   }
 
+  if (invalidTokenIds.length > 0) {
+    await db.from("push_device_tokens")
+      .update({ is_active: false, updated_at: new Date().toISOString() })
+      .in("id", invalidTokenIds);
+  }
+
   if (delivered > 0) {
-    await completeQueue(item.queue_id, "sent", failures.length ? failures.join("; ").slice(0, 2000) : null);
+    console.info("Push delivered", {
+      queueId: item.queue_id,
+      notificationId: notification.id,
+      recipientType: notification.recipient_type,
+      appId: recipient.appId,
+      delivered,
+      failed: failures.length,
+    });
+    await completeQueue(
+      item.queue_id,
+      "sent",
+      failures.length ? failures.join("; ").slice(0, 2000) : null,
+    );
     return "sent";
   }
 
   const finalStatus = allPermanentFailures || item.attempt_number >= 5 ? "failed" : "retry";
-  await completeQueue(item.queue_id, finalStatus, failures.join("; ").slice(0, 2000) || "All FCM deliveries failed.");
+  console.warn("Push delivery unsuccessful", {
+    queueId: item.queue_id,
+    notificationId: notification.id,
+    recipientType: notification.recipient_type,
+    appId: recipient.appId,
+    attempt: item.attempt_number,
+    finalStatus,
+    errors: failures,
+  });
+  await completeQueue(
+    item.queue_id,
+    finalStatus,
+    failures.join("; ").slice(0, 2000) || "All FCM deliveries failed.",
+  );
   return finalStatus;
 }
 
@@ -329,22 +401,34 @@ Deno.serve(async (req: Request) => {
     if (claimError) throw claimError;
 
     const queueItems = (items || []) as QueueItem[];
-    if (!queueItems.length) return json({ success: true, claimed: 0, sent: 0, skipped: 0, failed: 0 });
+    if (!queueItems.length) {
+      return json({ success: true, claimed: 0, sent: 0, skipped: 0, failed: 0 });
+    }
 
     const accessToken = await getGoogleAccessToken(account);
     const summary = { claimed: queueItems.length, sent: 0, skipped: 0, failed: 0 };
-    for (const item of queueItems) {
-      try {
-        const result = await processItem(item, account, accessToken);
+
+    // Process queue items in parallel chunks to minimize end-to-end delivery latency.
+    for (let i = 0; i < queueItems.length; i += BATCH_CONCURRENCY) {
+      const chunk = queueItems.slice(i, i + BATCH_CONCURRENCY);
+      const settled = await Promise.all(
+        chunk.map(async (item) => {
+          try {
+            return await processItem(item, account, accessToken);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "Unknown push processing error.";
+            await completeQueue(item.queue_id, item.attempt_number >= 5 ? "failed" : "retry", message);
+            return "failed";
+          }
+        }),
+      );
+      for (const result of settled) {
         if (result === "sent") summary.sent += 1;
         else if (result === "skipped") summary.skipped += 1;
         else summary.failed += 1;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "Unknown push processing error.";
-        await completeQueue(item.queue_id, item.attempt_number >= 5 ? "failed" : "retry", message);
-        summary.failed += 1;
       }
     }
+
     return json({ success: true, ...summary });
   } catch (error) {
     console.error("process-push-notification-queue failed:", error);
