@@ -337,7 +337,11 @@ async function resolveRiderDocumentUrl(value?: string | null): Promise<string> {
       .createSignedUrl(objectPath, 60 * 60);
 
     if (error || !data?.signedUrl) {
-      console.error("Unable to sign rider KYC document URL:", error);
+      // Legacy database URLs can outlive their storage objects. Treat these
+      // as unavailable documents; do not repeatedly throw noisy console errors.
+      if (error?.message !== "Object not found") {
+        console.error("Unable to sign rider KYC document URL:", error);
+      }
       return "";
     }
 
