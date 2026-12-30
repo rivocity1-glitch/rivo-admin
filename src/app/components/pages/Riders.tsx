@@ -340,7 +340,14 @@ async function resolveRiderDocumentUrl(value?: string | null): Promise<string> {
       .createSignedUrl(objectPath, 60 * 60);
 
     if (error || !data?.signedUrl) {
-      console.error("Unable to sign existing rider KYC document URL:", error);
+      // A stale database URL can outlive a deleted/missing Storage object.
+      // Keep the admin screen usable and avoid logging a full error stack
+      // on every realtime refresh; the rider must re-upload the missing file.
+      if (error?.message?.toLowerCase().includes("object not found")) {
+        console.warn("Rider KYC file is missing from private Storage; re-upload required.");
+      } else {
+        console.warn("Unable to sign rider KYC document:", error?.message || "Signed URL unavailable");
+      }
       return "";
     }
 
