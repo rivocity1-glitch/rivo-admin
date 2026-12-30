@@ -917,7 +917,7 @@ export default function RequestsCenter() {
             'Unknown Vendor'
           }\nAmount: ₹${
             request.amount ?? 0
-          }\n\nThe subscription will become active immediately.`
+          }\n\nThe subscription will activate immediately only if no current term is active; otherwise the renewal is queued for the current term's end.`
         );
 
       if (!confirmApprove) {
@@ -1074,7 +1074,7 @@ export default function RequestsCenter() {
             'subscriptions'
           )
           .select(
-            'vendor_id'
+            'vendor_id, start_date, end_date, plan_name, subscription_type'
           )
           .eq(
             'vendor_id',
@@ -1087,6 +1087,8 @@ export default function RequestsCenter() {
         ) {
           throw subscriptionLookupError;
         }
+
+        const isQueuedRenewal = Boolean(existingSubscription?.end_date && new Date(existingSubscription.end_date).getTime() > now.getTime());
 
         // ----------------------------------------------------
         // STEP 5: Build subscription
@@ -1119,12 +1121,12 @@ export default function RequestsCenter() {
           };
 
         // ----------------------------------------------------
-        // STEP 6: Activate subscription
+        // STEP 6: Activate now only when there is no active term.
+        // Approved renewals for an active trial/paid term are queued; the
+        // expiry RPC activates them after the current end_date.
         // ----------------------------------------------------
 
-        if (
-          existingSubscription
-        ) {
+        if (!isQueuedRenewal && existingSubscription) {
           const {
             error:
               updateSubscriptionError,
@@ -1145,7 +1147,7 @@ export default function RequestsCenter() {
           ) {
             throw updateSubscriptionError;
           }
-        } else {
+        } else if (!isQueuedRenewal) {
           const {
             error:
               insertSubscriptionError,
@@ -1177,7 +1179,10 @@ export default function RequestsCenter() {
           '';
 
         try {
-          if (isFreePlan) {
+          if (isQueuedRenewal) {
+            const currentEndText = new Date(existingSubscription.end_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+            await createVendorNotification(request.vendor_id, 'Renewal Approved', `Your ${planData.plan_name} renewal is approved and queued. Your current plan remains active until ${currentEndText}; the approved plan starts after that term ends.`);
+          } else if (isFreePlan) {
             await createVendorNotification(
               request.vendor_id,
               'Subscription Approved',
@@ -1221,7 +1226,7 @@ export default function RequestsCenter() {
         // ----------------------------------------------------
 
         alert(
-          `Subscription approved successfully.\n\nPlan: ${planData.plan_name}\nVendor: ${
+          `Subscription ${isQueuedRenewal ? 'renewal queued' : 'activated'} successfully.\n\nPlan: ${planData.plan_name}\nVendor: ${
             request.vendor_shop_name ||
             'Unknown Vendor'
           }${notificationWarning}`
