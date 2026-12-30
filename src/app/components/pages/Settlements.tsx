@@ -453,6 +453,39 @@ export function Settlements() {
             if (profile.qr_code_url) qrByVendor[profile.vendor_id] = profile.qr_code_url;
           }
         });
+
+        // Older vendor uploads may exist in Storage without qr_code_url being
+        // backfilled on vendor_profiles. Admins can list this bucket through the
+        // admin-scoped Storage policy, so resolve the latest image by vendor folder.
+        await Promise.all(
+          (vendorsResult.data || []).map(async (vendor: Vendor) => {
+            if (qrByVendor[vendor.id]) return;
+
+            const { data: files, error: qrListError } = await supabase.storage
+              .from("vendor-QR")
+              .list(vendor.id, {
+                limit: 100,
+                sortBy: { column: "created_at", order: "desc" },
+              });
+
+            if (qrListError) {
+              console.warn("Unable to load vendor payment QR:", vendor.id, qrListError);
+              return;
+            }
+
+            const qrFile = (files || []).find((file) =>
+              /\\.(png|jpe?g|webp)$/i.test(file.name)
+            );
+            if (qrFile) {
+              const objectPath = `${vendor.id}/${qrFile.name}`;
+              const { data: publicUrl } = supabase.storage
+                .from("vendor-QR")
+                .getPublicUrl(objectPath);
+              if (publicUrl?.publicUrl) qrByVendor[vendor.id] = publicUrl.publicUrl;
+            }
+          })
+        );
+
         setVendorQrById(qrByVendor);
         setVendorProfilesById(profilesByVendor);
         setRiders((ridersResult.data || []) as Rider[]);
