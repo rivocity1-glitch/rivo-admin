@@ -4,9 +4,6 @@ on:
   push:
     branches:
       - main
-      - feature/admin-website-control
-      - admin-full-audit-optimization
-      - improving
   pull_request:
     branches:
       - main
