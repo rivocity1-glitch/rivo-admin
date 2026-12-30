@@ -45,6 +45,7 @@ import SmartCatalogueImport from "./components/pages/SmartCatalogueImport";
 import ProductCategories from "./components/pages/ProductCategories";
 import { AccountDeletionRequests } from "./components/pages/AccountDeletionRequests";
 import { PosApiTester } from "./components/pages/PosApiTester";
+import { WebsiteControlCenter } from "./components/pages/WebsiteControlCenter";
 // Product matching and vendor catalogue request workflows are routed inside SmartCatalogueImport.
 
 import { NotificationService } from "../services/notificationService";
@@ -472,6 +473,11 @@ export default function App() {
       icon: <FolderTree className="w-4 h-4" />,
     },
     {
+      id: "website-control",
+      label: "Website Control",
+      icon: <SettingsIcon className="w-4 h-4" />,
+    },
+    {
       id: "product-import",
       label: "Master Product Import",
       icon: <ShoppingBag className="w-4 h-4" />,
@@ -491,7 +497,7 @@ export default function App() {
       label: "Settings",
       icon: <SettingsIcon className="w-4 h-4" />,
     },
-  ].filter((item) => (item.id === "settings" || item.id === "product-categories" || item.id === "account-deletions" || item.id === "pos-api-tester") ? session.role === "super_admin" : canViewAdminModule(session, item.id));
+  ].filter((item) => (item.id === "settings" || item.id === "product-categories" || item.id === "account-deletions" || item.id === "pos-api-tester" || item.id === "website-control") ? session.role === "super_admin" : canViewAdminModule(session, item.id));
 
 
 
@@ -768,6 +774,7 @@ export default function App() {
 
           {currentTab === "product-import" && <SmartCatalogueImport />}
           {currentTab === "product-categories" && session.role === "super_admin" && <ProductCategories />}
+          {currentTab === "website-control" && session.role === "super_admin" && <WebsiteControlCenter />}
           {currentTab === "pos-api-tester" && session.role === "super_admin" && <PosApiTester />}
 
 
@@ -791,6 +798,7 @@ export default function App() {
             currentTab !== "settings" &&
             currentTab !== "product-import" &&
             currentTab !== "product-categories" &&
+            currentTab !== "website-control" &&
             currentTab !== "account-deletions" &&
             currentTab !== "pos-api-tester" &&
             (
