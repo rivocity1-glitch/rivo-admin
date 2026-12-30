@@ -317,15 +317,15 @@ async function resolveRiderDocumentUrl(value?: string | null): Promise<string> {
   if (!objectPath) return "";
 
   try {
-    if (/^https?:\\/\\//i.test(objectPath)) {
+    if (/^https?:\/\//i.test(objectPath)) {
       const parsed = new URL(objectPath);
       const match = parsed.pathname.match(
-        /\\/storage\\/v1\\/object\\/(?:public|sign|authenticated)\\/[^/]+\\/(.+)$/
+        /\/storage\/v1\/object\/(?:public|sign|authenticated)\/[^/]+\/(.+)$/
       );
       if (!match) return objectPath;
       objectPath = decodeURIComponent(match[1]);
     } else {
-      objectPath = objectPath.replace(/^\\/+/, "");
+      objectPath = objectPath.replace(/^\/+/, "");
       const bucketPrefix = "rider-documents/";
       if (objectPath.startsWith(bucketPrefix)) {
         objectPath = objectPath.slice(bucketPrefix.length);
