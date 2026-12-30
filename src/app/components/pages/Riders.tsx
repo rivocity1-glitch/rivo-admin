@@ -351,6 +351,15 @@ async function resolveRiderDocumentUrl(value?: string | null): Promise<string> {
   }
 }
 
+async function resolveFirstRiderDocumentUrl(...values: Array<string | null | undefined>): Promise<string> {
+  for (const value of values) {
+    if (!value?.trim()) continue;
+    const resolved = await resolveRiderDocumentUrl(value);
+    if (resolved) return resolved;
+  }
+  return "";
+}
+
 export function Riders() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] =
@@ -526,9 +535,13 @@ export function Riders() {
                   row.id
               ) || {};
 
-            const photoUrl =
+            // Keep selfie and profile-photo sources separate. A stale non-empty
+            // URL in riders must not mask a valid selfie stored in rider_profiles.
+            const selfieUrl =
               row.selfie_photo_url ||
               prof.selfie_photo_url ||
+              "";
+            const photoUrl =
               row.profile_photo_url ||
               prof.profile_photo_url ||
               "";
@@ -703,10 +716,7 @@ export function Riders() {
               disability_type:
                 row.disability_type || "",
 
-              selfie_photo_url:
-                row.selfie_photo_url ||
-                prof.selfie_photo_url ||
-                "",
+              selfie_photo_url: selfieUrl,
 
               selfie_locked:
                 !!row.selfie_locked,
@@ -731,8 +741,14 @@ export function Riders() {
             panDocumentUrl,
             drivingLicenseDocumentUrl,
           ] = await Promise.all([
-            resolveRiderDocumentUrl(rider.selfie_photo_url),
-            resolveRiderDocumentUrl(rider.profile_photo_url),
+            resolveFirstRiderDocumentUrl(
+              (ridersData || []).find((row: any) => row.id === rider.id)?.selfie_photo_url,
+              (profilesData || []).find((profile: any) => profile.rider_id === rider.id)?.selfie_photo_url
+            ),
+            resolveFirstRiderDocumentUrl(
+              (ridersData || []).find((row: any) => row.id === rider.id)?.profile_photo_url,
+              (profilesData || []).find((profile: any) => profile.rider_id === rider.id)?.profile_photo_url
+            ),
             resolveRiderDocumentUrl(rider.aadhaar_front_url),
             resolveRiderDocumentUrl(rider.aadhaar_back_url),
             resolveRiderDocumentUrl(rider.pan_document_url),
