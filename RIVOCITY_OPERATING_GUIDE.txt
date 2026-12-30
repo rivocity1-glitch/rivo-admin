@@ -1,0 +1,45 @@
+RIVOCITY ADMIN — OPERATING GUIDE
+Repository: rivocity1-glitch/rivo-admin
+Branch: main
+Purpose: Central operations and governance console for the RivoCity platform.
+
+1. ROLE IN THE PLATFORM
+The Admin Panel is the internal control centre used by authorised RivoCity administrators. It manages platform operations across customers, vendors, riders, orders, settlements, support and website configuration. Access must be restricted to approved admin accounts. The browser app uses the Supabase client and relies on database RLS/RPC permissions; the UI is not a substitute for backend authorization.
+
+2. MAIN OPERATIONAL AREAS
+- Dashboard: review platform activity and operational summaries.
+- Vendors: review and manage vendor records, onboarding/approval state and operational status.
+- Customers: inspect customer accounts and relevant support context.
+- Riders: review rider profiles and KYC documents, including private Storage files through signed URLs; manage rider operational status where supported.
+- Orders and tracking: monitor order lifecycle and investigate fulfilment issues.
+- Settlements/Finance: review payable amounts and settlement records; verify payout details and payment evidence before confirming a payout. Vendor and rider payout QR images may be stored in private Storage and should be resolved with signed URLs.
+- Reviews, support and messages: handle customer feedback and admin communications.
+- Website Control Center: manage supported public website content/configuration such as categories and active/inactive visibility. Changes must be made only through the configured admin/backend permissions.
+- Notifications/push: use the platform's configured dispatch tools for authorised announcements and operational messages.
+
+3. KEY WORKFLOWS
+Vendor onboarding: review submitted vendor information and documents → validate details → approve or reject using the available workflow → vendor uses Vendor Portal after approval.
+Rider onboarding: review rider profile and KYC/selfie documents → verify evidence → approve or reject → rider can use rider workflows when eligible.
+Order operations: locate the order → inspect current status and assignment → coordinate vendor/rider as appropriate → preserve the existing order state machine; do not manually bypass workflow transitions.
+Settlement: select the correct payee and settlement → verify amount and bank/UPI/QR destination → record UTR/reference and evidence → confirm only after payment has actually been made.
+Website management: edit supported website settings/categories → verify active/inactive state and public presentation → avoid changing database schema or RLS from the UI unless a separately reviewed migration is intended.
+
+4. SECURITY AND DATA RULES
+- Never put Supabase service-role keys or other secrets in frontend environment variables or source control.
+- Private KYC, selfie, invoice and payout files must remain private. Use authenticated access or short-lived signed URLs; never treat getPublicUrl() as authorization.
+- RLS and server-side RPCs are the security boundary. Do not weaken policies to solve a UI display issue.
+- Do not expose one rider's, vendor's or customer's private records to another account.
+- Confirm the target payee, amount and evidence before settlement confirmation.
+- Keep customer, rider, vendor and picker credentials separate; never share passwords.
+
+5. DEVELOPMENT / LOCAL RUN
+Install: npm install
+Development: npm run dev
+Production build: npm run build
+Type check: npm run typecheck
+Use the environment configuration expected by the existing Supabase client. Do not commit .env files or secrets.
+
+6. OPERATING PRINCIPLES
+Use main as the production-ready integration branch. Test high-impact changes with the relevant role account. Verify RLS, storage access, RPC behavior and UI state together. A successful frontend build does not prove production permissions or live integrations.
+
+This guide describes the intended operational role and known workflows; individual menu availability depends on the deployed build and the signed-in admin's permissions.
