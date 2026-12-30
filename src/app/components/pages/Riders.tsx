@@ -332,16 +332,36 @@ async function resolveRiderDocumentUrl(value?: string | null): Promise<string> {
       }
     }
 
+    // Check object existence before requesting a signed URL. Legacy rows can
+    // reference files that were never uploaded or have since been removed.
+    const pathParts = objectPath.split("/");
+    const fileName = pathParts.pop();
+    const folderPath = pathParts.join("/");
+
+    if (!fileName) return "";
+
+    const { data: listedObjects, error: listError } = await supabase.storage
+      .from("rider-documents")
+      .list(folderPath, {
+        search: fileName,
+        limit: 100,
+      });
+
+    if (listError) {
+      console.error("Unable to check rider KYC document:", listError);
+      return "";
+    }
+
+    if (!listedObjects?.some((item) => item.name === fileName)) {
+      return "";
+    }
+
     const { data, error } = await supabase.storage
       .from("rider-documents")
       .createSignedUrl(objectPath, 60 * 60);
 
     if (error || !data?.signedUrl) {
-      // Legacy database URLs can outlive their storage objects. Treat these
-      // as unavailable documents; do not repeatedly throw noisy console errors.
-      if (error?.message !== "Object not found") {
-        console.error("Unable to sign rider KYC document URL:", error);
-      }
+      console.error("Unable to sign existing rider KYC document URL:", error);
       return "";
     }
 
