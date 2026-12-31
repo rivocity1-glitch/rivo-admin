@@ -804,8 +804,9 @@ export function Vendors() {
                         }
                         items={[
                           { label: "View Details", icon: <Edit className="w-3.5 h-3.5" />, onClick: () => setViewVendor(vendor) },
-                          ...(vendor.status !== "approved" ? [{ label: "Approve Vendor", icon: <Edit className="w-3.5 h-3.5 text-emerald-500" />, onClick: () => mutateStatusDirectly(vendor.id, "approved") }] : []),
-                          ...(vendor.status === "approved" ? [{ label: "Suspend Vendor", icon: <XCircle className="w-3.5 h-3.5 text-rose-500" />, onClick: () => mutateStatusDirectly(vendor.id, "suspended"), variant: "danger" as const }] : []),
+                          ...(vendor.status === "pending" ? [{ label: "Approve Vendor", icon: <CheckCircle className="w-3.5 h-3.5 text-emerald-500" />, onClick: () => mutateStatusDirectly(vendor.id, "approved") }] : []),
+                          ...(vendor.status === "approved" ? [{ label: "Hide Vendor", icon: <XCircle className="w-3.5 h-3.5 text-rose-500" />, onClick: () => mutateStatusDirectly(vendor.id, "suspended"), variant: "danger" as const }] : []),
+                          ...(vendor.status === "suspended" ? [{ label: "Unhide Vendor", icon: <CheckCircle className="w-3.5 h-3.5 text-emerald-500" />, onClick: () => mutateStatusDirectly(vendor.id, "approved") }] : []),
                           { label: "Renew Subscription", icon: <Plus className="w-3.5 h-3.5 text-emerald-500" />, onClick: () => renewPremiumSubscriptionDirectly(vendor), disabled: vendor.plan_name === "free" },
                           { label: "Manage Plan", icon: <Crown className="w-3.5 h-3.5 text-purple-500" />, onClick: () => handleOpenSubscription(vendor) },
                           { label: "Delete Vendor", icon: <Trash2 className="w-3.5 h-3.5" />, onClick: () => handleDeleteVendor(vendor.id, vendor.shop_name), variant: "danger" as const }
