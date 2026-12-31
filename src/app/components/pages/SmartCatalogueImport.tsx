@@ -186,7 +186,11 @@ export default function SmartCatalogueImport() {
         "Smartphones": ["mobile phones","smartphones"],
         "Chargers, Cables & Power Banks": ["mobile accessories","chargers","cables"],
         "Tools & Hardware": ["hardware","tools"],
-        "Flowers & Plants": ["flowers","florist"]
+        "Flowers & Plants": ["flowers","florist"],
+        "Deodorants & Fragrances": ["perfume","attar","ittar","itr","fragrance","deo","body spray"],
+        "Footwear": ["shoes","sandals","slippers","flip flops"],
+        "Clothing": ["apparel","garments","fashion clothing","ethnic wear"],
+        "Cookware & Bakeware": ["cookware","bakeware","pots and pans"]
       };
       const inferCategory = (r: typeof records[number]) => {
         const supplied = normalizeCategory(r.category);
@@ -199,6 +203,13 @@ export default function SmartCatalogueImport() {
         const haystack = normalize([r.name,r.brand,r.category,r.product_variant,r.description,r.manufacturer].filter(Boolean).join(" "));
         const has = (...terms:string[]) => terms.some(term => haystack.includes(normalize(term)));
         const inferredName =
+          has("attar","ittar","itr","perfume","fragrance","eau de parfum","eau de toilette","body spray","deodorant","deo") ? "Deodorants & Fragrances" :
+          has("sandal","slipper","shoe","footwear","flip flop","flip-flop") ? "Footwear" :
+          has("saree","sari","kurti","shirt","t shirt","trouser","jeans","dress","legging","shorts","ethnic wear") ? "Clothing" :
+          has("pressure cooker","frying pan","tawa","kadhai","kadai","cookware","bakeware","saucepan") ? "Cookware & Bakeware" :
+          has("plate","dish","thali","bowl","saucer","serving tray","spoon","fork","ladle","peeler","chopper","kitchen utensil") ? "Kitchen Tools & Utensils" :
+          has("dry fruit box","storage box","food container","lunch box","container set") ? "Food Storage & Containers" :
+          has("rack","hanger","laundry basket","wall clock","photo frame","key holder","organizer") ? "Home Organization" :
           has("biscuit","cookie","parle-g","britannia") ? "Biscuits & Cookies" :
           has("chips","crisps","wafers") ? "Chips & Crisps" :
           has("namkeen","bhujia","sev","farsan") ? "Namkeen & Savoury Snacks" :
